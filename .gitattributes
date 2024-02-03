@@ -1,0 +1,16 @@
+*      text eol=lf
+
+*.gif  binary
+*.jpg  binary
+*.png  binary
+*.ttf  binary
+
+*.doc  binary
+*.epub binary
+*.mobi binary
+*.pdf  binary
+*.pptx binary
+
+*.bz2  binary
+*.gz   binary
+*.zip  binary
