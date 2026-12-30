@@ -1,0 +1,80 @@
+// Application glue: event emission, status text and daemon helpers.
+
+namespace app;
+
+import std;
+import os;
+import model;
+import summary;
+import platform;
+
+fn current_ts() -> i64 {
+    return time_ns() / 1000000000;
+}
+
+fn update_tooltip(t: model::Tracker) {
+    var text: u8[>..] = [];
+    text.append("Interruptions - ");
+    text.append(model::phase_name(t.phase));
+    platform::it_platform_set_tooltip(text);
+}
+
+// Apply one event, append its log line(s), update the status file and tray
+// tooltip. Returns false when the transition was redundant.
+fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
+         source: model::Source, ts: i64) -> bool {
+    var lines: u8[>..] = [];
+    let changed = model::apply(lines, t, kind, source, ts);
+    if !changed { return false; }
+    let wrote = model::append_log(data_path, lines);
+    model::write_status_file(data_path, t, true, ts);
+    update_tooltip(t);
+    return wrote;
+}
+
+fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
+               extend_today: bool) -> u8[>..] {
+    var out: u8[>..] = [];
+    out.append("Interruptions\n");
+    out.append("State: ");
+    out.append(model::phase_name(t.phase));
+    if t.phase != model::Phase.Idle {
+        out.append(" since ");
+        platform::it_platform_local_time(t.since, out);
+        out.append(" (");
+        summary::format_duration(out, now - t.since);
+        out.append(")");
+    }
+    out.push('\n');
+    if t.auto_paused {
+        out.append("Auto-paused by screen lock\n");
+    }
+    let today, has_today = summary::today_summary(data_path, now, extend_today);
+    let _ = has_today;
+    out.append("Today (");
+    summary::format_date(out, platform::local_day_start(now));
+    out.append("):\n");
+    out.append("  Work: ");
+    summary::format_duration(out, today.work);
+    out.push('\n');
+    out.append("  Interruptions: ");
+    summary::format_duration(out, today.interruption);
+    out.push('\n');
+    out.append("  Pauses: ");
+    summary::format_duration(out, today.pause);
+    out.push('\n');
+    out.append("  Distractions: ");
+    format_int(out, today.distractions);
+    out.push('\n');
+    out.append("Session: ");
+    format_int(out, t.distractions);
+    out.append(" distractions, ");
+    format_int(out, t.interruptions);
+    out.append(" interruptions, ");
+    format_int(out, t.pauses);
+    out.append(" pauses\n");
+    out.append("Hotkeys: Ctrl+Alt+D distraction | Ctrl+Alt+I interruption | Ctrl+Alt+P pause | Ctrl+Alt+R resume\n");
+    out.append("Data: ");
+    out.append(data_path);
+    return out;
+}

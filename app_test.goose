@@ -1,0 +1,124 @@
+// Application glue tests: emission, persistence, lock auto-pause/resume and
+// status text. Run with:
+//   TZ=UTC INTERRUPTIONS_HEADLESS=1 goose run app_test.goose
+
+import std;
+import os;
+import model;
+import summary;
+import platform;
+import app;
+import testutil;
+
+fn with_suffix(base: const u8[:], suffix: const u8[:]) -> u8[>..] {
+    var p: u8[>..] = [];
+    p.append(base);
+    p.append(suffix);
+    return p;
+}
+
+fn cleanup(path: const u8[:]) {
+    let _ = delete_file(path);
+    let _ = delete_file(model::status_path(path));
+}
+
+fn check_full_sequence() {
+    let day0: i64 = 1767225600;
+    let t0:   i64 = day0 + 100;
+    let base = testutil::temp_path("app-seq");
+    let path = with_suffix(base, ".jsonl");
+    cleanup(path);
+
+    var t = model::new_tracker();
+    testutil::check(app::emit(t, path, model::Kind.Start, model::Source.Cli, t0), "start emit");
+    testutil::check(t.phase == model::Phase.Working, "working after start");
+    testutil::check(app::emit(t, path, model::Kind.Distraction, model::Source.Hotkey, t0 + 10),
+                    "distraction emit");
+    testutil::check(app::emit(t, path, model::Kind.Interruption, model::Source.Hotkey, t0 + 20),
+                    "interruption emit");
+    testutil::check(app::emit(t, path, model::Kind.Resume, model::Source.Hotkey, t0 + 30),
+                    "resume emit");
+    testutil::check(app::emit(t, path, model::Kind.Lock, model::Source.Lock, t0 + 40), "lock emit");
+    testutil::check(t.phase == model::Phase.Paused && t.auto_paused, "auto paused");
+    testutil::check(app::emit(t, path, model::Kind.Unlock, model::Source.Unlock, t0 + 60), "unlock emit");
+    testutil::check(t.phase == model::Phase.Working && !t.auto_paused, "auto resumed");
+    testutil::check(app::emit(t, path, model::Kind.Pause, model::Source.Hotkey, t0 + 70), "manual pause");
+    testutil::check(app::emit(t, path, model::Kind.Lock, model::Source.Lock, t0 + 80), "lock while paused");
+    testutil::check(app::emit(t, path, model::Kind.Unlock, model::Source.Unlock, t0 + 95), "unlock while paused");
+    testutil::check(t.phase == model::Phase.Paused, "manual pause survives unlock");
+    testutil::check(app::emit(t, path, model::Kind.Resume, model::Source.Hotkey, t0 + 100), "manual resume");
+    testutil::check(app::emit(t, path, model::Kind.Shutdown, model::Source.System, t0 + 110), "shutdown emit");
+    testutil::check(t.phase == model::Phase.Idle, "idle after shutdown");
+
+    testutil::check_eq_i64(t.distractions, 1, "tracker distractions");
+    testutil::check_eq_i64(t.interruptions, 1, "tracker interruptions");
+    testutil::check_eq_i64(t.pauses, 2, "tracker pauses");
+
+    let content = model::read_log(path);
+    testutil::check(find(content, "\"event\":\"start\",\"source\":\"cli\"") >= 0, "start logged");
+    testutil::check(find(content, "\"event\":\"distraction\"") >= 0, "distraction logged");
+    testutil::check(find(content, "\"event\":\"interruption\"") >= 0, "interruption logged");
+    testutil::check(find(content, "\"event\":\"lock\",\"source\":\"lock\"") >= 0, "lock logged");
+    testutil::check(find(content, "\"event\":\"pause\",\"source\":\"lock\"") >= 0, "auto pause logged");
+    testutil::check(find(content, "\"event\":\"unlock\",\"source\":\"unlock\"") >= 0, "unlock logged");
+    testutil::check(find(content, "\"event\":\"resume\",\"source\":\"unlock\"") >= 0, "auto resume logged");
+    testutil::check(find(content, "\"event\":\"shutdown\",\"source\":\"system\"") >= 0, "shutdown logged");
+    var expected_lines: i64 = 0;
+    for c in content {
+        if c == '\n' { expected_lines += 1; }
+    }
+    testutil::check_eq_i64(expected_lines, 13, "exactly 13 log lines");
+
+    let st, ok = model::read_status_file(path);
+    testutil::check(ok && st.state == model::Phase.Idle, "status file shows idle");
+    testutil::check_eq_i64(st.since, t0 + 110, "status since is shutdown time");
+    testutil::check(st.running, "emit keeps status running true");
+
+    let text = app::status_text(t, path, t0 + 110, false);
+    testutil::check(find(text, "State: idle") >= 0, "status shows idle");
+    testutil::check(find(text, "Work: 50s") >= 0, "status work 50s");
+    testutil::check(find(text, "Interruptions: 10s") >= 0, "status interruption 10s");
+    testutil::check(find(text, "Pauses: 50s") >= 0, "status pause 50s");
+    testutil::check(find(text, "Distractions: 1") >= 0, "status distractions 1");
+    testutil::check(find(text, "Session: 1 distractions, 1 interruptions, 2 pauses") >= 0,
+                    "status session counts");
+    testutil::check(find(text, "Ctrl+Alt+D") >= 0, "status lists hotkeys");
+    testutil::check(find(text, "Data: ") >= 0, "status shows data path");
+
+    cleanup(path);
+}
+
+fn check_live_status_and_auto_lock() {
+    let day0:     i64 = 1767225600;
+    let start_ts: i64 = day0 + 100;
+    let base = testutil::temp_path("app-live");
+    let path = with_suffix(base, ".jsonl");
+    cleanup(path);
+
+    var t = model::new_tracker();
+    let _ = app::emit(t, path, model::Kind.Start, model::Source.Cli, start_ts);
+
+    let now = day0 + 3700; // 1 hour after start
+    let text = app::status_text(t, path, now, true);
+    testutil::check(find(text, "State: working since ") >= 0, "live status working");
+    testutil::check(find(text, "Work: 1h 00m 00s") >= 0, "live status extends open work to now");
+
+    let _ = app::emit(t, path, model::Kind.Lock, model::Source.Lock, now);
+    testutil::check(t.auto_paused, "lock marks auto paused");
+    let text2 = app::status_text(t, path, now + 300, true);
+    testutil::check(find(text2, "Auto-paused by screen lock") >= 0, "live status shows auto pause");
+    testutil::check(find(text2, "State: paused since ") >= 0, "live status paused");
+    testutil::check(find(text2, "Pauses: 5m 00s") >= 0, "live status pause extends to now");
+    testutil::check(find(text2, "Work: 1h 00m 00s") >= 0, "work total frozen during pause");
+
+    let _ = app::emit(t, path, model::Kind.Unlock, model::Source.Unlock, now + 300);
+    testutil::check(!t.auto_paused && t.phase == model::Phase.Working, "unlock resumes live");
+
+    cleanup(path);
+}
+
+fn main() {
+    check_full_sequence();
+    check_live_status_and_auto_lock();
+    print("app_test: ok (", testutil::check_count, " checks)");
+}

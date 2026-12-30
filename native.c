@@ -1,0 +1,867 @@
+/* Native platform glue for the Interruptions tracker.
+ *
+ * Implements the tray icon, global hotkeys, screen-lock detection and the
+ * shutdown/logoff hooks for Linux (X11 + systemd-logind) and Windows
+ * (Win32).  All state-changing policy lives in Goose; this file only
+ * translates platform events into the small event-code queue below.
+ */
+
+#include "goose.h"
+
+#include <errno.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#ifdef _WIN32
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <wtsapi32.h>
+#include <shellapi.h>
+#include <process.h>
+#include <direct.h>
+#include <wchar.h>
+#else
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <X11/Xlib.h>
+#include <X11/Xatom.h>
+#include <X11/keysym.h>
+#endif
+
+/* ABI shape of a Goose const u8[:] parameter. */
+typedef struct {
+    const uint8_t *data;
+    int64_t len;
+} it_bytes;
+
+/* Event codes shared with platform.goose / interruptions.goose. */
+enum {
+    IT_EV_NONE = 0,
+    IT_EV_DISTRACTION = 1,
+    IT_EV_INTERRUPTION = 2,
+    IT_EV_PAUSE = 3,
+    IT_EV_RESUME = 4,
+    IT_EV_TRAY = 5,
+    IT_EV_LOCK = 6,
+    IT_EV_UNLOCK = 7,
+    IT_EV_SHUTDOWN = 8,
+    IT_EV_LOGOFF = 9,
+    IT_EV_QUIT = 10
+};
+
+/* Capability bits returned by it_platform_init. */
+enum {
+    IT_CAP_TRAY = 1,
+    IT_CAP_HOTKEYS = 2,
+    IT_CAP_LOCK = 4
+};
+
+#define IT_EVENT_QUEUE 64
+static int g_events[IT_EVENT_QUEUE];
+static int g_ev_head = 0;
+static int g_ev_tail = 0;
+
+static int g_headless = 0;
+static char g_data_path[4096];
+static int g_termination_logged = 0;
+
+static void push_event(int ev) {
+    int next = (g_ev_tail + 1) % IT_EVENT_QUEUE;
+    if (next == g_ev_head) return; /* queue full: drop the newest */
+    g_events[g_ev_tail] = ev;
+    g_ev_tail = next;
+}
+
+static int pop_event(void) {
+    if (g_ev_head == g_ev_tail) return IT_EV_NONE;
+    int ev = g_events[g_ev_head];
+    g_ev_head = (g_ev_head + 1) % IT_EVENT_QUEUE;
+    return ev;
+}
+
+static void clear_events(void) {
+    g_ev_head = 0;
+    g_ev_tail = 0;
+}
+
+/* --- data file helpers ------------------------------------------------- */
+
+static void make_one_dir(const char *p) {
+    if (!p || !*p) return;
+#ifdef _WIN32
+    wchar_t w[4096];
+    if (MultiByteToWideChar(CP_UTF8, 0, p, -1, w, 4096) > 0) {
+        CreateDirectoryW(w, NULL);
+    }
+#else
+    (void)mkdir(p, 0700);
+#endif
+}
+
+bool it_platform_ensure_parent_dir(it_bytes path) {
+    char buf[4096];
+    if (path.len <= 0 || path.len >= (int)sizeof(buf)) return false;
+    memcpy(buf, path.data, (size_t)path.len);
+    buf[path.len] = 0;
+    int last = -1;
+    for (int i = 0; i < (int)path.len; i++) {
+        if (buf[i] == '/' || buf[i] == '\\') last = i;
+    }
+    if (last <= 0) return true;
+    buf[last] = 0;
+    for (int i = 1; buf[i]; i++) {
+        if (buf[i] == '/' || buf[i] == '\\') {
+            char saved = buf[i];
+            buf[i] = 0;
+            make_one_dir(buf);
+            buf[i] = saved;
+        }
+    }
+    make_one_dir(buf);
+    return true;
+}
+
+#ifdef _WIN32
+/* Append one JSON line from native code (system shutdown/logoff/signal). */
+static void append_native_event(const char *event, const char *source) {
+    if (!g_data_path[0]) return;
+    char line[256];
+    int n = snprintf(line, sizeof(line),
+                     "{\"ts\":%lld,\"event\":\"%s\",\"source\":\"%s\"}\n",
+                     (long long)time(NULL), event, source);
+    if (n <= 0) return;
+    if (n >= (int)sizeof(line)) n = (int)sizeof(line) - 1;
+#ifdef _WIN32
+    wchar_t wpath[4096];
+    if (MultiByteToWideChar(CP_UTF8, 0, g_data_path, -1, wpath, 4096) <= 0) return;
+    FILE *f = _wfopen(wpath, L"ab");
+#else
+    FILE *f = fopen(g_data_path, "ab");
+#endif
+    if (!f) return;
+    (void)fwrite(line, 1, (size_t)n, f);
+    fflush(f);
+    fclose(f);
+}
+
+#else
+static char *append_i64(char *p, long long v) {
+    char tmp[32];
+    int n = 0;
+    if (v == 0) tmp[n++] = '0';
+    while (v > 0) {
+        tmp[n++] = (char)('0' + (int)(v % 10));
+        v /= 10;
+    }
+    while (n > 0) *p++ = tmp[--n];
+    return p;
+}
+
+static void signal_append_event(const char *event) {
+    if (!g_data_path[0]) return;
+    int fd = open(g_data_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return;
+    char line[256];
+    char *p = line;
+    const char *a = "{\"ts\":";
+    while (*a) *p++ = *a++;
+    p = append_i64(p, (long long)time(NULL));
+    a = ",\"event\":\"";
+    while (*a) *p++ = *a++;
+    a = event;
+    while (*a) *p++ = *a++;
+    a = "\",\"source\":\"signal\"}\n";
+    while (*a) *p++ = *a++;
+    ssize_t ignored = write(fd, line, (size_t)(p - line));
+    (void)ignored;
+    close(fd);
+}
+
+static void posix_signal_handler(int sig) {
+    signal_append_event(sig == SIGHUP ? "logoff" : "shutdown");
+    _exit(128 + sig);
+}
+#endif
+
+/* --- local time helpers (always available) ------------------------------ */
+
+static int local_tm(int64_t ts, struct tm *out) {
+    time_t t = (time_t)ts;
+#ifdef _WIN32
+    return localtime_s(out, &t) == 0;
+#else
+    return localtime_r(&t, out) != NULL;
+#endif
+}
+
+bool it_platform_local_date(int64_t ts, gs_rref out) {
+    struct tm tm;
+    if (!local_tm(ts, &tm)) return false;
+    char buf[32];
+    int n = snprintf(buf, sizeof(buf), "%04d-%02d-%02d",
+                     tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    if (n <= 0) return false;
+    gs_bld_append(out, buf, n);
+    return true;
+}
+
+bool it_platform_local_time(int64_t ts, gs_rref out) {
+    struct tm tm;
+    if (!local_tm(ts, &tm)) return false;
+    char buf[32];
+    int n = snprintf(buf, sizeof(buf), "%02d:%02d:%02d",
+                     tm.tm_hour, tm.tm_min, tm.tm_sec);
+    if (n <= 0) return false;
+    gs_bld_append(out, buf, n);
+    return true;
+}
+
+int64_t it_platform_local_day_start(int64_t ts) {
+    struct tm tm;
+    if (!local_tm(ts, &tm)) return ts;
+    tm.tm_hour = 0;
+    tm.tm_min = 0;
+    tm.tm_sec = 0;
+    tm.tm_isdst = -1;
+    time_t t = mktime(&tm);
+    if (t == (time_t)-1) return ts;
+    return (int64_t)t;
+}
+
+bool it_platform_default_data_path(gs_rref out) {
+    char buf[4096];
+#ifdef _WIN32
+    const char *local = getenv("LOCALAPPDATA");
+    const char *profile = getenv("USERPROFILE");
+    if (local && *local) {
+        snprintf(buf, sizeof(buf), "%s\\interruptions\\events.jsonl", local);
+    } else if (profile && *profile) {
+        snprintf(buf, sizeof(buf), "%s\\AppData\\Local\\interruptions\\events.jsonl", profile);
+    } else {
+        return false;
+    }
+#else
+    const char *xdg = getenv("XDG_DATA_HOME");
+    const char *home = getenv("HOME");
+    if (xdg && *xdg) {
+        snprintf(buf, sizeof(buf), "%s/interruptions/events.jsonl", xdg);
+    } else if (home && *home) {
+        snprintf(buf, sizeof(buf), "%s/.local/share/interruptions/events.jsonl", home);
+    } else {
+        return false;
+    }
+#endif
+    gs_bld_append(out, buf, (int64_t)strlen(buf));
+    return true;
+}
+
+int64_t it_platform_process_id(void) {
+#ifdef _WIN32
+    return (int64_t)_getpid();
+#else
+    return (int64_t)getpid();
+#endif
+}
+
+bool it_platform_process_alive(int64_t pid) {
+    if (pid <= 0) return false;
+#ifdef _WIN32
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (!h) {
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    DWORD code = 0;
+    bool alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return alive;
+#else
+    if (kill((pid_t)pid, 0) == 0) return true;
+    return errno == EPERM;
+#endif
+}
+
+bool it_platform_platform_name(gs_rref out) {
+#ifdef _WIN32
+    gs_bld_append(out, "windows", 7);
+#else
+    gs_bld_append(out, "linux", 5);
+#endif
+    return true;
+}
+
+/* --- Linux implementation ----------------------------------------------- */
+
+#ifndef _WIN32
+
+static Display *g_dpy = NULL;
+static Window g_tray_window = 0;
+static GC g_tray_gc = NULL;
+static KeyCode g_keycodes[4] = {0, 0, 0, 0};
+static char g_logind_session[128] = "";
+static int g_lock_state = -1;
+static time_t g_last_lock_poll = 0;
+static pid_t g_child_pid = -1;
+static int g_caps = 0;
+
+static void x11_draw_tray(void) {
+    if (!g_dpy || !g_tray_window || !g_tray_gc) return;
+    XSetForeground(g_dpy, g_tray_gc, WhitePixel(g_dpy, DefaultScreen(g_dpy)));
+    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 4, 4, 14, 14);
+    XSetForeground(g_dpy, g_tray_gc, BlackPixel(g_dpy, DefaultScreen(g_dpy)));
+    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 8, 8, 6, 6);
+    XFlush(g_dpy);
+}
+
+static Window x11_create_tray(Display *dpy) {
+    int screen = DefaultScreen(dpy);
+    char sel_name[64];
+    snprintf(sel_name, sizeof(sel_name), "_NET_SYSTEM_TRAY_S%d", screen);
+    Atom sel = XInternAtom(dpy, sel_name, False);
+    if (sel == None) return 0;
+    Window manager = XGetSelectionOwner(dpy, sel);
+    if (manager == None) return 0;
+
+    Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, screen), 0, 0, 22, 22, 0,
+                                      BlackPixel(dpy, screen), WhitePixel(dpy, screen));
+    if (!win) return 0;
+    XSelectInput(dpy, win, ButtonPressMask | ExposureMask | StructureNotifyMask);
+    unsigned long info[2];
+    info[0] = 0; /* XEMBED_VERSION */
+    info[1] = 1; /* XEMBED_MAPPED */
+    XChangeProperty(dpy, win, XInternAtom(dpy, "_XEMBED_INFO", False), XA_CARDINAL, 32,
+                     PropModeReplace, (unsigned char *)info, 2);
+    g_tray_gc = XCreateGC(dpy, win, 0, NULL);
+    g_tray_window = win;
+    x11_draw_tray();
+    XStoreName(dpy, win, "Interruptions");
+
+    XEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.xclient.type = ClientMessage;
+    ev.xclient.window = manager;
+    ev.xclient.message_type = XInternAtom(dpy, "MANAGER", False);
+    ev.xclient.format = 32;
+    ev.xclient.data.l[0] = CurrentTime;
+    ev.xclient.data.l[1] = (long)sel;
+    ev.xclient.data.l[2] = (long)win;
+    XSendEvent(dpy, manager, False, StructureNotifyMask, &ev);
+    XMapWindow(dpy, win);
+    XFlush(dpy);
+    return win;
+}
+
+static int g_x_error_count = 0;
+static int x11_error_handler(Display *d, XErrorEvent *e) {
+    (void)d;
+    (void)e;
+    g_x_error_count++;
+    return 0;
+}
+
+static bool x11_grab_hotkeys(Display *dpy) {
+    int screen = DefaultScreen(dpy);
+    Window root = RootWindow(dpy, screen);
+    KeySym syms[4] = {XK_d, XK_i, XK_p, XK_r};
+    const char *names[4] = {"Control+Alt+D", "Control+Alt+I", "Control+Alt+P", "Control+Alt+R"};
+    unsigned int extra[4] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
+    XErrorHandler old = XSetErrorHandler(x11_error_handler);
+    g_x_error_count = 0;
+    bool all_ok = true;
+    for (int k = 0; k < 4; k++) {
+        g_keycodes[k] = XKeysymToKeycode(dpy, syms[k]);
+        if (!g_keycodes[k]) {
+            fprintf(stderr, "interruptions: no keycode for %s\n", names[k]);
+            all_ok = false;
+            continue;
+        }
+        int before = g_x_error_count;
+        for (int m = 0; m < 4; m++) {
+            XGrabKey(dpy, g_keycodes[k], ControlMask | Mod1Mask | extra[m], root,
+                      False, GrabModeAsync, GrabModeAsync);
+        }
+        XSync(dpy, False);
+        if (g_x_error_count != before) {
+            fprintf(stderr, "interruptions: could not bind %s\n", names[k]);
+            all_ok = false;
+        }
+    }
+    XSetErrorHandler(old);
+    return all_ok;
+}
+
+static bool x11_find_logind_session(void) {
+    const char *sid = getenv("XDG_SESSION_ID");
+    if (sid && *sid) {
+        snprintf(g_logind_session, sizeof(g_logind_session), "%s", sid);
+        return true;
+    }
+    FILE *f = popen("loginctl list-sessions --no-legend 2>/dev/null", "r");
+    if (!f) return false;
+    char line[512];
+    unsigned long me = 0;
+    {
+        /* getuid returns uid_t */
+        me = (unsigned long)getuid();
+    }
+    while (fgets(line, sizeof(line), f)) {
+        char sid_buf[128];
+        unsigned long uid = 0;
+        if (sscanf(line, "%127s %lu", sid_buf, &uid) == 2 && uid == me) {
+            snprintf(g_logind_session, sizeof(g_logind_session), "%s", sid_buf);
+            break;
+        }
+    }
+    pclose(f);
+    return g_logind_session[0] != 0;
+}
+
+static int x11_query_locked(void) {
+    char cmd[256];
+    snprintf(cmd, sizeof(cmd),
+             "loginctl show-session %s -p LockedHint --value 2>/dev/null",
+             g_logind_session);
+    FILE *f = popen(cmd, "r");
+    if (!f) return -1;
+    char buf[64] = "";
+    if (!fgets(buf, sizeof(buf), f)) {
+        pclose(f);
+        return -1;
+    }
+    pclose(f);
+    char c = buf[0];
+    if (c == 'y' || c == 'Y' || c == '1' || c == 't' || c == 'T') return 1;
+    if (c == 'n' || c == 'N' || c == '0' || c == 'f' || c == 'F') return 0;
+    return -1;
+}
+
+static bool have_program(const char *name) {
+    const char *path = getenv("PATH");
+    if (!path || !*path) path = "/usr/bin:/bin";
+    char buf[1024];
+    while (*path) {
+        const char *end = strchr(path, ':');
+        size_t n = end ? (size_t)(end - path) : strlen(path);
+        if (n > 0 && n + strlen(name) + 2 < sizeof(buf)) {
+            memcpy(buf, path, n);
+            buf[n] = '/';
+            strcpy(buf + n + 1, name);
+            if (access(buf, X_OK) == 0) return true;
+        }
+        if (!end) break;
+        path = end + 1;
+    }
+    return false;
+}
+
+static void reap_children(void) {
+    if (g_child_pid > 0) {
+        int st;
+        pid_t r = waitpid(g_child_pid, &st, WNOHANG);
+        if (r == g_child_pid || r < 0) g_child_pid = -1;
+    }
+    while (waitpid(-1, NULL, WNOHANG) > 0) {}
+}
+
+static void spawn_program(const char *prog, char *const argv[]) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid();
+        execvp(prog, argv);
+        _exit(127);
+    }
+    if (pid > 0) g_child_pid = pid;
+}
+
+int32_t it_platform_show_status(it_bytes text) {
+    char buf[4096];
+    int64_t n = text.len;
+    if (n < 0) n = 0;
+    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
+    if (n > 0) memcpy(buf, text.data, (size_t)n);
+    buf[n] = 0;
+    if (g_headless) {
+        printf("%s\n", buf);
+        fflush(stdout);
+        return 0;
+    }
+    if (have_program("zenity")) {
+        char *argv[] = {"zenity", "--info", "--title", "Interruptions", "--width", "540",
+                         "--text", buf, NULL};
+        spawn_program("zenity", argv);
+        return 1;
+    }
+    if (have_program("notify-send")) {
+        char *argv[] = {"notify-send", "--app-name", "Interruptions", "Interruptions", buf, NULL};
+        spawn_program("notify-send", argv);
+        return 1;
+    }
+    fprintf(stderr, "%s\n", buf);
+    return 0;
+}
+
+int32_t it_platform_set_tooltip(it_bytes text) {
+    if (g_headless || !g_dpy || !g_tray_window) return 0;
+    char buf[256];
+    int64_t n = text.len;
+    if (n < 0) n = 0;
+    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
+    if (n > 0) memcpy(buf, text.data, (size_t)n);
+    buf[n] = 0;
+    XStoreName(g_dpy, g_tray_window, buf);
+    XFlush(g_dpy);
+    return 1;
+}
+
+static int x11_poll_events(void) {
+    if (!g_dpy) return pop_event();
+    while (XPending(g_dpy) > 0) {
+        XEvent ev;
+        XNextEvent(g_dpy, &ev);
+        if (ev.type == KeyPress) {
+            for (int k = 0; k < 4; k++) {
+                if (ev.xkey.keycode == g_keycodes[k]) {
+                    static const int map[4] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
+                                                IT_EV_PAUSE, IT_EV_RESUME};
+                    push_event(map[k]);
+                }
+            }
+        } else if (ev.type == ButtonPress && ev.xbutton.window == g_tray_window) {
+            if (ev.xbutton.button == Button1) push_event(IT_EV_TRAY);
+            else if (ev.xbutton.button == Button3) push_event(IT_EV_QUIT);
+        } else if (ev.type == Expose && ev.xexpose.window == g_tray_window) {
+            x11_draw_tray();
+        }
+    }
+    XFlush(g_dpy);
+
+    reap_children();
+
+    if ((g_caps & IT_CAP_LOCK) && g_logind_session[0]) {
+        time_t now = time(NULL);
+        if (now != g_last_lock_poll) {
+            g_last_lock_poll = now;
+            int locked = x11_query_locked();
+            if (locked >= 0) {
+                if (g_lock_state < 0) {
+                    g_lock_state = locked;
+                    if (locked) push_event(IT_EV_LOCK);
+                } else if (locked != g_lock_state) {
+                    g_lock_state = locked;
+                    push_event(locked ? IT_EV_LOCK : IT_EV_UNLOCK);
+                }
+            }
+        }
+    }
+    return pop_event();
+}
+
+static int32_t linux_init(bool headless) {
+    (void)headless;
+    g_caps = 0;
+    g_dpy = XOpenDisplay(NULL);
+    if (!g_dpy) {
+        fprintf(stderr, "interruptions: cannot open X display; tray and hotkeys unavailable\n");
+        return 0;
+    }
+    Window root = DefaultRootWindow(g_dpy);
+    XSelectInput(g_dpy, root, KeyPressMask);
+    if (x11_grab_hotkeys(g_dpy)) g_caps |= IT_CAP_HOTKEYS;
+    if (x11_create_tray(g_dpy)) g_caps |= IT_CAP_TRAY;
+    if (x11_find_logind_session()) g_caps |= IT_CAP_LOCK;
+    XFlush(g_dpy);
+    return g_caps;
+}
+
+static void linux_shutdown(void) {
+    if (g_dpy) {
+        if (g_tray_gc) {
+            XFreeGC(g_dpy, g_tray_gc);
+            g_tray_gc = NULL;
+        }
+        if (g_tray_window) {
+            XDestroyWindow(g_dpy, g_tray_window);
+            g_tray_window = 0;
+        }
+        XCloseDisplay(g_dpy);
+        g_dpy = NULL;
+    }
+    g_caps = 0;
+}
+
+#else /* _WIN32 */
+
+static HWND g_hwnd = NULL;
+static HICON g_icon = NULL;
+static UINT g_taskbar_created = 0;
+static int g_caps = 0;
+static const UINT WM_IT_TRAY = WM_APP + 1;
+
+static void win_add_tray(void) {
+    if (!g_hwnd) return;
+    NOTIFYICONDATAW nid;
+    memset(&nid, 0, sizeof(nid));
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = g_hwnd;
+    nid.uID = 1;
+    nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    nid.uCallbackMessage = WM_IT_TRAY;
+    nid.hIcon = g_icon;
+    wcscpy(nid.szTip, L"Interruptions - click for status");
+    if (Shell_NotifyIconW(NIM_ADD, &nid)) {
+        g_caps |= IT_CAP_TRAY;
+    } else {
+        g_caps &= ~IT_CAP_TRAY;
+    }
+}
+
+static BOOL WINAPI win_console_handler(DWORD type) {
+    if (g_termination_logged) return TRUE;
+    g_termination_logged = 1;
+    if (type == CTRL_LOGOFF_EVENT) {
+        append_native_event("logoff", "system");
+    } else if (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT ||
+               type == CTRL_CLOSE_EVENT || type == CTRL_SHUTDOWN_EVENT) {
+        append_native_event("shutdown", "system");
+    }
+    return TRUE;
+}
+
+static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (g_taskbar_created && msg == g_taskbar_created) {
+        win_add_tray();
+        return 0;
+    }
+    switch (msg) {
+    case WM_HOTKEY: {
+        switch (wParam) {
+        case 1: push_event(IT_EV_DISTRACTION); break;
+        case 2: push_event(IT_EV_INTERRUPTION); break;
+        case 3: push_event(IT_EV_PAUSE); break;
+        case 4: push_event(IT_EV_RESUME); break;
+        default: break;
+        }
+        return 0;
+    }
+    case WM_APP + 1:
+        if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) {
+            push_event(IT_EV_TRAY);
+        } else if (lParam == WM_RBUTTONUP) {
+            push_event(IT_EV_QUIT);
+        }
+        return 0;
+    case WM_WTSSESSION_CHANGE:
+        if (wParam == WTS_SESSION_LOCK) {
+            push_event(IT_EV_LOCK);
+        } else if (wParam == WTS_SESSION_UNLOCK) {
+            push_event(IT_EV_UNLOCK);
+        } else if (wParam == WTS_SESSION_LOGOFF) {
+            if (!g_termination_logged) {
+                g_termination_logged = 1;
+                append_native_event("logoff", "system");
+            }
+            push_event(IT_EV_LOGOFF);
+        }
+        return 0;
+    case WM_QUERYENDSESSION:
+        if (!g_termination_logged) {
+            g_termination_logged = 1;
+            append_native_event("shutdown", "system");
+        }
+        push_event(IT_EV_SHUTDOWN);
+        return TRUE;
+    case WM_ENDSESSION:
+        if (wParam) {
+            if (!g_termination_logged) {
+                g_termination_logged = 1;
+                append_native_event("shutdown", "system");
+            }
+            push_event(IT_EV_SHUTDOWN);
+        }
+        return 0;
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    default:
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+static int32_t win_init(bool headless) {
+    (void)headless;
+    g_caps = 0;
+    /* Tray app: detach from a console window if one was opened for us. */
+    FreeConsole();
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    WNDCLASSW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = win_wndproc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"InterruptionsTrayWindow";
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return 0;
+    }
+    g_hwnd = CreateWindowW(L"InterruptionsTrayWindow", L"Interruptions", 0, 0, 0, 0, 0,
+                            NULL, NULL, inst, NULL);
+    if (!g_hwnd) return 0;
+    g_icon = LoadIconW(NULL, MAKEINTRESOURCEW(32512)); /* IDI_APPLICATION */
+    win_add_tray();
+
+    if (RegisterHotKey(g_hwnd, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D') &&
+        RegisterHotKey(g_hwnd, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'I') &&
+        RegisterHotKey(g_hwnd, 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'P') &&
+        RegisterHotKey(g_hwnd, 4, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R')) {
+        g_caps |= IT_CAP_HOTKEYS;
+    } else {
+        fprintf(stderr, "interruptions: could not register one or more global hotkeys\n");
+    }
+    if (WTSRegisterSessionNotification(g_hwnd, NOTIFY_FOR_THIS_SESSION)) {
+        g_caps |= IT_CAP_LOCK;
+    }
+    g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+    return g_caps;
+}
+
+static int win_poll_events(void) {
+    if (g_hwnd) {
+        MSG msg;
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    return pop_event();
+}
+
+int32_t it_platform_show_status(it_bytes text) {
+    char buf[4096];
+    int64_t n = text.len;
+    if (n < 0) n = 0;
+    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
+    if (n > 0) memcpy(buf, text.data, (size_t)n);
+    buf[n] = 0;
+    if (g_headless) {
+        printf("%s\n", buf);
+        fflush(stdout);
+        return 0;
+    }
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, buf, -1, NULL, 0);
+    if (wlen <= 0) return 0;
+    wchar_t *w = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
+    if (!w) return 0;
+    MultiByteToWideChar(CP_UTF8, 0, buf, -1, w, wlen);
+    MessageBoxW(NULL, w, L"Interruptions", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+    free(w);
+    return 1;
+}
+
+int32_t it_platform_set_tooltip(it_bytes text) {
+    if (g_headless || !g_hwnd) return 0;
+    char buf[128];
+    int64_t n = text.len;
+    if (n < 0) n = 0;
+    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
+    if (n > 0) memcpy(buf, text.data, (size_t)n);
+    buf[n] = 0;
+    NOTIFYICONDATAW nid;
+    memset(&nid, 0, sizeof(nid));
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = g_hwnd;
+    nid.uID = 1;
+    nid.uFlags = NIF_TIP;
+    MultiByteToWideChar(CP_UTF8, 0, buf, -1, nid.szTip, (int)(sizeof(nid.szTip) / sizeof(wchar_t)));
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+    return 1;
+}
+
+static void win_shutdown(void) {
+    if (g_hwnd) {
+        NOTIFYICONDATAW nid;
+        memset(&nid, 0, sizeof(nid));
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = g_hwnd;
+        nid.uID = 1;
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+        UnregisterHotKey(g_hwnd, 1);
+        UnregisterHotKey(g_hwnd, 2);
+        UnregisterHotKey(g_hwnd, 3);
+        UnregisterHotKey(g_hwnd, 4);
+        WTSUnRegisterSessionNotification(g_hwnd);
+        DestroyWindow(g_hwnd);
+        g_hwnd = NULL;
+    }
+    g_caps = 0;
+}
+
+#endif /* _WIN32 */
+
+/* --- common public API -------------------------------------------------- */
+
+int32_t it_platform_init(bool headless, it_bytes data_path) {
+    clear_events();
+    g_headless = headless ? 1 : 0;
+    g_termination_logged = 0;
+    if (data_path.len > 0 && data_path.len < (int64_t)sizeof(g_data_path)) {
+        memcpy(g_data_path, data_path.data, (size_t)data_path.len);
+        g_data_path[data_path.len] = 0;
+    } else {
+        g_data_path[0] = 0;
+    }
+
+    if (g_data_path[0]) {
+#ifdef _WIN32
+        SetConsoleCtrlHandler(win_console_handler, TRUE);
+#else
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_handler = posix_signal_handler;
+        sigemptyset(&sa.sa_mask);
+        sa.sa_flags = 0;
+        sigaction(SIGTERM, &sa, NULL);
+        sigaction(SIGINT, &sa, NULL);
+        sigaction(SIGHUP, &sa, NULL);
+#endif
+    }
+
+    if (g_headless) return 0;
+
+#ifdef _WIN32
+    return win_init(headless);
+#else
+    return linux_init(headless);
+#endif
+}
+
+void it_platform_shutdown(void) {
+#ifdef _WIN32
+    win_shutdown();
+#else
+    linux_shutdown();
+#endif
+}
+
+int32_t it_platform_poll(void) {
+    if (g_headless) return pop_event();
+#ifdef _WIN32
+    return win_poll_events();
+#else
+    return x11_poll_events();
+#endif
+}
+
+/* Test hook: queue an event as the native event source would. */
+void it_platform_inject_event(int32_t ev) {
+    push_event((int)ev);
+}

@@ -1,0 +1,194 @@
+// Interruptions - a cross-platform work interruption tracker.
+//
+//   interruptions [run] [--data FILE] [--headless] [--ticks N]
+//   interruptions summary [--data FILE] [--out FILE] [--date YYYY-MM-DD] [--now TS]
+//   interruptions status [--data FILE]
+//   interruptions help
+
+import std;
+import os;
+import platform;
+import model;
+import summary;
+import app;
+import cli;
+
+fn resolve_data_path(opts: cli::Options) -> u8[>..] {
+    if opts.has_data {
+        var out: u8[>..] = [];
+        out.append(opts.data_path);
+        return out;
+    }
+    var envp: u8[>..] = [];
+    if env("INTERRUPTIONS_DATA", envp) && envp.len > 0 {
+        return envp;
+    }
+    return platform::default_data_path();
+}
+
+fn arg_error_text(err: cli::ArgError) -> const u8[:] {
+    match err {
+        None => { return "no error"; },
+        Unknown => { return "unknown option"; },
+        MissingValue => { return "option needs a value"; },
+        BadInt => { return "expected a non-negative integer"; },
+        BadCommand => { return "unknown command"; },
+    }
+}
+
+fn run_help() -> i32 {
+    var text: u8[>..] = [];
+    cli::usage_text(text);
+    write_stdout(text);
+    return 0;
+}
+
+fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
+    var headless = opts.headless;
+    var envh: u8[>..] = [];
+    if !headless && env("INTERRUPTIONS_HEADLESS", envh) && envh == "1" {
+        headless = true;
+    }
+    let caps = platform::it_platform_init(headless, data_path);
+    if !headless && caps == 0 {
+        write_stderr("interruptions: could not initialize tray, global hotkeys or screen lock detection\n");
+        platform::it_platform_shutdown();
+        return 1;
+    }
+    write_stdout(str("interruptions: data ", data_path, "\n"));
+    if headless {
+        write_stdout("interruptions: headless mode (no tray, hotkeys or screen lock detection)\n");
+    } else {
+        write_stdout(str("interruptions: tray=", (caps & platform::CAP_TRAY) != 0,
+                          " hotkeys=", (caps & platform::CAP_HOTKEYS) != 0,
+                          " screen_lock=", (caps & platform::CAP_LOCK) != 0, "\n"));
+    }
+
+    var t = model::new_tracker();
+    let start_ts = app::current_ts();
+    if !app::emit(t, data_path, model::Kind.Start, model::Source.Cli, start_ts) {
+        write_stderr(str("interruptions: cannot write data file ", data_path, "\n"));
+        platform::it_platform_shutdown();
+        return 1;
+    }
+
+    var iterations: i64 = 0;
+    var abrupt = false;
+    loop {
+        if opts.has_ticks && iterations >= opts.ticks { break; }
+        iterations += 1;
+        let ev = platform::it_platform_poll();
+        let ts = app::current_ts();
+        if ev == platform::EV_DISTRACTION {
+            let _ = app::emit(t, data_path, model::Kind.Distraction, model::Source.Hotkey, ts);
+        } else if ev == platform::EV_INTERRUPTION {
+            let _ = app::emit(t, data_path, model::Kind.Interruption, model::Source.Hotkey, ts);
+        } else if ev == platform::EV_PAUSE {
+            let _ = app::emit(t, data_path, model::Kind.Pause, model::Source.Hotkey, ts);
+        } else if ev == platform::EV_RESUME {
+            let _ = app::emit(t, data_path, model::Kind.Resume, model::Source.Hotkey, ts);
+        } else if ev == platform::EV_LOCK {
+            let _ = app::emit(t, data_path, model::Kind.Lock, model::Source.Lock, ts);
+        } else if ev == platform::EV_UNLOCK {
+            let _ = app::emit(t, data_path, model::Kind.Unlock, model::Source.Unlock, ts);
+        } else if ev == platform::EV_TRAY {
+            let text = app::status_text(t, data_path, ts, true);
+            platform::it_platform_show_status(text);
+        } else if ev == platform::EV_QUIT {
+            break;
+        } else if ev == platform::EV_SHUTDOWN || ev == platform::EV_LOGOFF {
+            abrupt = true;
+            break;
+        }
+        if headless {
+            sleep_ms(2);
+        } else {
+            sleep_ms(50);
+        }
+    }
+
+    if !abrupt {
+        let stop_ts = app::current_ts();
+        let _ = app::emit(t, data_path, model::Kind.Stop, model::Source.Cli, stop_ts);
+        model::write_status_file(data_path, t, false, stop_ts);
+    }
+    platform::it_platform_shutdown();
+    return 0;
+}
+
+fn run_summary(opts: cli::Options, data_path: const u8[:]) -> i32 {
+    var out_path: u8[>..] = [];
+    if opts.has_out {
+        out_path.append(opts.out_path);
+    } else {
+        out_path.append("interruptions-summary.html");
+    }
+    var now = app::current_ts();
+    var extend = false;
+    if opts.has_now {
+        now = opts.now;
+        extend = true;
+    } else {
+        let st, ok = model::read_status_file(data_path);
+        if ok && st.running && platform::it_platform_process_alive(st.pid) {
+            extend = true;
+        }
+    }
+    var date_filter: u8[>..] = [];
+    if opts.has_date {
+        date_filter.append(opts.date);
+    }
+    if !summary::generate_file(data_path, out_path, date_filter, now, extend) {
+        write_stderr("interruptions: failed to write summary\n");
+        return 1;
+    }
+    write_stdout(str("wrote ", out_path, "\n"));
+    return 0;
+}
+
+fn run_status(data_path: const u8[:]) -> i32 {
+    let now = app::current_ts();
+    let st, ok = model::read_status_file(data_path);
+    var t = model::new_tracker();
+    var alive = false;
+    if ok {
+        alive = st.running && platform::it_platform_process_alive(st.pid);
+        t.phase = st.state;
+        t.since = st.since;
+        if alive {
+            write_stdout(str("daemon: running (pid ", st.pid, ", state ", model::phase_name(st.state),
+                              ", since ", platform::local_time(st.since), ")\n"));
+        } else {
+            write_stdout(str("daemon: not running (last state ", model::phase_name(st.state),
+                              ", updated ", platform::local_time(st.updated), ")\n"));
+        }
+    } else {
+        write_stdout("daemon: not running (no status file)\n");
+    }
+    let text = app::status_text(t, data_path, now, alive);
+    write_stdout(text);
+    write_stdout("\n");
+    return 0;
+}
+
+fn main() {
+    let argv = args();
+    let parsed = cli::parse_args(argv);
+    if parsed.err != cli::ArgError.None {
+        write_stderr(str("interruptions: ", arg_error_text(parsed.err), ": ", parsed.arg, "\n"));
+        write_stderr("Run 'interruptions help' for usage.\n");
+        exit(2);
+    }
+    let opts = parsed.opts;
+    if opts.command == cli::Command.Help {
+        exit(run_help());
+    }
+    let data_path = resolve_data_path(opts);
+    if opts.command == cli::Command.Summary {
+        exit(run_summary(opts, data_path));
+    }
+    if opts.command == cli::Command.Status {
+        exit(run_status(data_path));
+    }
+    exit(run_daemon(opts, data_path));
+}

@@ -1,25 +1,186 @@
-# A Bare Repository
+# Interruptions
 
-With things I want in other repos so I don't have to keep recreating them.
+A cross-platform (Linux and Windows) tray application that tracks interruptions
+at work. It runs in the background with a system tray icon, binds global
+hotkeys for marking distractions, interruptions, pauses and resuming work,
+saves everything to a file, and generates a per-day HTML report with tables and
+graphs comparing work time against interruption time.
 
-This repository is licensed under any of the COPYING or LICENSE files present in it.
+It is written in [Goose](https://github.com/nickborko/goose) with a small C
+sidecar (`native.c`) for the OS integration Goose's standard library does not
+provide: tray icon, global hotkeys, screen-lock detection, and shutdown/logoff
+hooks.
 
-This repository will only ever contain a single commit.
+## Features
 
-## Using
+- Runs in the background with a tray icon.
+- Global hotkeys:
+  - `Ctrl+Alt+D` — mark a distraction (instantaneous, no duration)
+  - `Ctrl+Alt+I` — begin an interruption
+  - `Ctrl+Alt+P` — begin a pause
+  - `Ctrl+Alt+R` — resume work (ends the current interruption or pause)
+- Left click the tray icon for a status dialog; right click quits.
+- Auto pause when the screen is locked, auto resume when it is unlocked:
+  - Linux: polls systemd-logind's session `LockedHint` through `loginctl`.
+  - Windows: `WTSRegisterSessionNotification` (`WTS_SESSION_LOCK` /
+    `WTS_SESSION_UNLOCK`).
+- Marks system shutdown/logoff when the OS tells the process:
+  - Linux: `SIGTERM`, `SIGINT` and `SIGHUP` handlers write a shutdown/logoff
+    event.
+  - Windows: `WM_QUERYENDSESSION`, `WM_ENDSESSION`, `WM_WTSSESSION_CHANGE`
+    (logoff), and console control events.
+- Appends every event to a JSON Lines data file immediately.
+- `summary` command renders a standalone HTML report: daily totals table,
+  stacked bar chart of work/interruptions/pauses per day, and per-day detail
+  with a 24-hour timeline and segment table.
+- Headless mode (`--headless`) and a headless test suite.
 
-Run commands something like the following to change this bare repository into a new repository for your new project.
+## Requirements
 
-```bash
-; git clone git@git.sr.ht:~oconnor0/bare new
-; cd new
-; git remote remove origin
-; mv COPYING-LGPL COPYING
-; rm LICENSE-* COPYING-*
-; mv bare.sublime-project new.sublime-project
-; git add .
-; git commit --amend --message 'feat: initial commit'
-; git remote add origin git@git.sr.ht:~oconnor0/new
-; git push --set-upstream origin master
+- The `goose` compiler and runtime (`goose` on `PATH`).
+- A C compiler (Goose uses the system C toolchain for the sidecar).
+- Linux: X11 development headers and `-lX11`, plus `loginctl` for screen-lock
+  detection. A system tray that speaks the XEmbed system tray protocol
+  (XFCE, MATE, KDE, etc.) for the tray icon. `zenity` or `notify-send` is used
+  for the tray status dialog.
+- Windows: MinGW/MSVC with the Windows SDK; the sidecar links `user32`,
+  `shell32` and `wtsapi32`.
+
+## Build and run
+
+```sh
+# Build an executable
+goose build interruptions.goose -o interruptions
+
+# Run the tray daemon (background/tray app)
+./interruptions
+
+# Or run with an explicit data file
+./interruptions run --data /path/to/events.jsonl
+
+# Generate the HTML summary
+./interruptions summary --out interruptions-summary.html
+
+# Generate just one day
+./interruptions summary --date 2026-12-30 --out 2026-12-30.html
+
+# Status from the command line
+./interruptions status
 ```
 
+The default data file is:
+
+- Linux: `$XDG_DATA_HOME/interruptions/events.jsonl`, falling back to
+  `$HOME/.local/share/interruptions/events.jsonl`.
+- Windows: `%LOCALAPPDATA%\interruptions\events.jsonl`, falling back to
+  `%USERPROFILE%\AppData\Local\interruptions\events.jsonl`.
+
+Set `INTERRUPTIONS_DATA` to override the default data file.
+
+To keep it running in the background, start it from your desktop autostart
+(Linux) or a Startup shortcut (Windows), or with a shell like
+`./interruptions >/dev/null 2>&1 &`. On Windows the tray build detaches from
+its console window when started.
+
+## Data file
+
+One JSON object per line, appended at each event:
+
+```json
+{"ts":1767225600,"event":"start","source":"cli"}
+{"ts":1767225900,"event":"distraction","source":"hotkey"}
+{"ts":1767226200,"event":"interruption","source":"hotkey"}
+{"ts":1767226500,"event":"resume","source":"hotkey"}
+{"ts":1767227400,"event":"pause","source":"lock"}
+{"ts":1767228000,"event":"resume","source":"unlock"}
+{"ts":1767229200,"event":"stop","source":"cli"}
+```
+
+Events:
+
+- `start` / `stop` — daemon session boundaries.
+- `distraction` — an instantaneous marker.
+- `interruption` / `pause` — begin a timed span.
+- `resume` — end the current pause or interruption and return to work.
+- `lock` / `unlock` — screen lock signals. A lock while working also appends a
+  `pause` with source `lock`; unlocking then appends `resume` with source
+  `unlock`. A manual pause is not auto-resumed by an unlock.
+- `shutdown` / `logoff` — written by the native shutdown/logoff hooks or the
+  signal handler. They close any open span.
+
+A `.status` file beside the data file records the daemon PID, running flag,
+current state and session counters; it is used by `status` and by `summary` to
+know whether an open span should be extended to the current time.
+
+## Summary / accounting rules
+
+- Work time is wall-clock time while the daemon is running in the working
+  state.
+- A pause or interruption begins at its event and ends at the next `resume`
+  (or at a shutdown/logoff/stop/new session start).
+- Distractions are instantaneous and counted separately.
+- Spans that cross midnight are split at local-day boundaries, so each day's
+  work/interruption/pause totals are attributed to the right local day.
+- If the daemon is still running, `summary` extends the currently open span to
+  the current time. If it crashed, the next `start` closes the stale span at the
+  last recorded event rather than counting downtime.
+
+The generated HTML has:
+
+- A per-day table: date, work, interruptions, pauses, tracked total, work
+  share, and distraction count.
+- A stacked bar chart comparing work, interruption and pause time per day.
+- Per-day detail: a 24-hour timeline and a table of each work/interruption/pause
+  span, plus the timestamps of distractions.
+
+## Headless testing
+
+Run the whole suite (all Goose tests plus the headless daemon/CLI smoke tests):
+
+```sh
+sh test.sh
+```
+
+The test suite runs with `INTERRUPTIONS_HEADLESS=1` and `TZ=UTC` and covers:
+
+- Event-log JSON round trips and exact line format.
+- The state machine: distraction, interruption/pause start, resume, duplicate
+  transition handling, lock auto-pause/unlock auto-resume, manual pause
+  surviving lock/unlock, shutdown/logoff.
+- File persistence and status-file round trips.
+- Native headless lifecycle, event queue, local date/time/day-start helpers,
+  default data path and parent-directory creation.
+- Summary aggregation, day splitting across midnight, date filtering, HTML
+  content (tables, SVG graph, timeline, details), empty logs and crash recovery.
+- Application glue: emitted log lines, status counts, live status text, tray
+  status text.
+- CLI parsing and errors.
+- End-to-end headless daemon runs: bounded loop (`start` + `stop`), `SIGTERM`
+  marking a `shutdown` event, default `XDG_DATA_HOME` path, `summary` and
+  `status` commands, and summary-while-running detection.
+
+The C sidecar's Windows branch is also compilation-checked from Linux with:
+
+```sh
+zig cc -target x86_64-windows-gnu -Wall -Wextra -c native.c -I <goose.h include dir>
+```
+
+The actual Windows tray/hotkey/session behavior was not run on Windows in the
+Linux environment where this was developed; the Linux GUI paths (X11 tray,
+global hotkeys, `zenity` status dialog) were not exercised on a live display,
+only compiled and covered headlessly.
+
+## Known limitations
+
+- Linux global hotkeys and the tray use X11 (`XGrabKey` and XEmbed); on Wayland
+  they only work where XWayland provides X11 support. Screen-lock detection on
+  Linux relies on systemd-logind's `LockedHint` via `loginctl`.
+- The tray icon on Linux is an XEmbed system tray icon; desktops without an
+  XEmbed tray (e.g. stock GNOME) may not show it unless a tray extension is
+  installed.
+- No installer or auto-start entry is created; start it from your desktop
+  autostart or a startup shortcut.
+
+## License
+
+Licensed under the LGPL, see `COPYING`.

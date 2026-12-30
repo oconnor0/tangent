@@ -1,0 +1,184 @@
+// Summary aggregation and HTML generation tests. Run with:
+//   TZ=UTC INTERRUPTIONS_HEADLESS=1 goose run summary_test.goose
+
+import std;
+import os;
+import model;
+import summary;
+import platform;
+import testutil;
+
+fn with_suffix(base: const u8[:], suffix: const u8[:]) -> u8[>..] {
+    var p: u8[>..] = [];
+    p.append(base);
+    p.append(suffix);
+    return p;
+}
+
+fn read_all(path: const u8[:]) -> u8[>..] {
+    var out: u8[>..] = [];
+    let ok = read_file(path, out);
+    testutil::check(ok, "read generated file");
+    return out;
+}
+
+fn has_text(haystack: const u8[:], needle: const u8[:], what: const u8[:]) {
+    let at = find(haystack, needle);
+    if at < 0 {
+        print("FAIL: missing text in HTML: ", what);
+        abort("summary test failed");
+    }
+    testutil::check_count += 1;
+}
+
+fn add(text: u8[>..]&, t: model::Tracker&, kind: model::Kind, source: model::Source, ts: i64) {
+    let ok = model::apply(text, t, kind, source, ts);
+    testutil::check(ok, "apply event in summary test log");
+}
+
+fn check_escape() {
+    var esc: u8[>..] = [];
+    summary::html_escape(esc, "<a&b>\"'");
+    testutil::check(esc == "&lt;a&amp;b&gt;&quot;&#39;", "html_escape escapes markup characters");
+}
+
+fn check_main_day_html() {
+    let day0: i64 = 1767225600; // 2026-01-01 00:00:00 UTC
+    let base = testutil::temp_path("summary-main");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Cli, day0 + 32400);       // 09:00
+    add(text, t, model::Kind.Distraction, model::Source.Hotkey, day0 + 33000); // 09:10
+    add(text, t, model::Kind.Interruption, model::Source.Hotkey, day0 + 33600); // 09:20
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 35400);      // 09:50
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, day0 + 36000);       // 10:00
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 36600);      // 10:10
+    add(text, t, model::Kind.Distraction, model::Source.Hotkey, day0 + 37200); // 10:20
+    add(text, t, model::Kind.Lock, model::Source.Lock, day0 + 37800);          // 10:30
+    add(text, t, model::Kind.Unlock, model::Source.Unlock, day0 + 38400);      // 10:40
+    add(text, t, model::Kind.Distraction, model::Source.Hotkey, day0 + 39000); // 10:50
+    add(text, t, model::Kind.Stop, model::Source.Cli, day0 + 39600);           // 11:00
+    testutil::check(model::append_log(path, text), "write main summary log");
+
+    let today, found = summary::today_summary(path, day0 + 40000, false);
+    testutil::check(found, "today summary found");
+    testutil::check_eq_i64(today.work, 4200, "work total is 1h10m");
+    testutil::check_eq_i64(today.interruption, 1800, "interruption total is 30m");
+    testutil::check_eq_i64(today.pause, 1200, "pause total is 20m");
+    testutil::check_eq_i64(today.distractions, 3, "three distractions");
+    testutil::check_eq_i64(today.interruption_events, 1, "one interruption event");
+    testutil::check_eq_i64(today.pause_events, 2, "two pause events (manual + lock)");
+
+    testutil::check(summary::generate_file(path, html_path, "", day0 + 40000, false),
+                    "generate HTML");
+    let html = read_all(html_path);
+    has_text(html, "<h1>Interruptions Summary</h1>", "title heading");
+    has_text(html, "Daily Totals", "totals section");
+    has_text(html, "Work vs Interruption Time", "chart section");
+    has_text(html, "Daily Detail", "detail section");
+    has_text(html, "<svg viewBox='0 0 1040 46'", "daily bar chart svg");
+    has_text(html, "2026-01-01", "date shown");
+    has_text(html, "1h 10m 00s", "work duration shown");
+    has_text(html, "30m 00s", "interruption duration shown");
+    has_text(html, "20m 00s", "pause duration shown");
+    has_text(html, "<td class='num'>3</td>", "distraction count cell");
+    has_text(html, "fill='#2e7d32'", "work color in chart");
+    has_text(html, "fill='#ef6c00'", "interruption color in chart");
+    has_text(html, "fill='#1565c0'", "pause color in chart");
+    has_text(html, "09:00:00", "segment start time");
+    has_text(html, "11:00:00", "segment end time");
+    has_text(html, "<span class='dot interruption'></span>Interruption", "interruption row");
+    has_text(html, "Distractions:", "distraction marker list");
+    has_text(html, "09:10:00", "distraction time");
+
+    let filtered_path = with_suffix(base, "-filtered.html");
+    testutil::check(summary::generate_file(path, filtered_path, "2099-01-01", day0 + 40000, false),
+                    "generate filtered HTML");
+    let filtered = read_all(filtered_path);
+    has_text(filtered, "No events recorded.", "non-matching date filter is empty");
+    has_text(filtered, "Date filter: 2099-01-01", "date filter noted");
+
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    let _ = delete_file(filtered_path);
+}
+
+fn check_day_split() {
+    let day0: i64 = 1767225600; // 2026-01-01 00:00:00 UTC
+    let day1: i64 = day0 + 86400;
+    let base = testutil::temp_path("summary-split");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Cli, day0 + 85800); // 23:50
+    testutil::check(model::append_log(path, text), "write split log");
+
+    let now = day1 + 1200; // next day 00:20
+    let d1_closed, found_closed = summary::today_summary(path, now, false);
+    testutil::check(!found_closed, "without extend there is no day1 entry");
+    let _ = d1_closed;
+    let d1_open, found_open = summary::today_summary(path, now, true);
+    testutil::check(found_open, "with extend day1 exists");
+    testutil::check_eq_i64(d1_open.work, 1200, "day1 gets 20m of work");
+
+    testutil::check(summary::generate_file(path, html_path, "", now, true),
+                    "generate split HTML");
+    let html = read_all(html_path);
+    has_text(html, "2026-01-01", "split day 0 present");
+    has_text(html, "2026-01-02", "split day 1 present");
+    has_text(html, "10m 00s", "day0 gets 10m");
+    has_text(html, "20m 00s", "day1 gets 20m");
+
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+}
+
+fn check_empty_log() {
+    let base = testutil::temp_path("summary-empty");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    testutil::check(summary::generate_file(path, html_path, "", 1767225600, false),
+                    "generate empty HTML");
+    let html = read_all(html_path);
+    has_text(html, "No events recorded.", "empty log message");
+    has_text(html, "Days: 0", "zero days");
+    let _ = delete_file(html_path);
+}
+
+fn check_crash_recovery() {
+    // An open span followed by a fresh start must not count the downtime as work.
+    let day0: i64 = 1767225600;
+    let base = testutil::temp_path("summary-crash");
+    let path = with_suffix(base, ".jsonl");
+    let _ = delete_file(path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Cli, day0 + 3600);   // 01:00
+    add(text, t, model::Kind.Start, model::Source.Cli, day0 + 7200);   // 02:00 new daemon
+    add(text, t, model::Kind.Stop, model::Source.Cli, day0 + 7260);    // 02:01
+    testutil::check(model::append_log(path, text), "write crash log");
+    let day, found = summary::today_summary(path, day0 + 8000, false);
+    testutil::check(found, "crash day found");
+    testutil::check_eq_i64(day.work, 60, "only 60s after the restart counted");
+    let _ = delete_file(path);
+}
+
+fn main() {
+    check_escape();
+    check_main_day_html();
+    check_day_split();
+    check_empty_log();
+    check_crash_recovery();
+    print("summary_test: ok (", testutil::check_count, " checks)");
+}

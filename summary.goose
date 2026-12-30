@@ -1,0 +1,679 @@
+// Per-day work/interruption/pause summary and standalone HTML report.
+
+namespace summary;
+
+import std;
+import platform;
+import model;
+
+enum SpanKind {
+    Work,
+    Interruption,
+    Pause,
+}
+
+struct Segment {
+    day_start: i64,
+    start:     i64,
+    end:       i64,
+    kind:      SpanKind,
+    source:    model::Source,
+}
+
+struct Marker {
+    day_start: i64,
+    ts:        i64,
+    source:    model::Source,
+}
+
+struct DaySummary {
+    day_start:           i64,
+    work:                i64,
+    interruption:        i64,
+    pause:               i64,
+    distractions:        i64,
+    interruption_events: i64,
+    pause_events:        i64,
+    events:              i64,
+}
+
+fn span_kind_name(k: SpanKind) -> const u8[:] {
+    match k {
+        Work => { return "Work"; },
+        Interruption => { return "Interruption"; },
+        Pause => { return "Pause"; },
+    }
+}
+
+fn span_kind_class(k: SpanKind) -> const u8[:] {
+    match k {
+        Work => { return "work"; },
+        Interruption => { return "interruption"; },
+        Pause => { return "pause"; },
+    }
+}
+
+fn ensure_day(days: DaySummary[>..]&, day_start: i64) -> i64 {
+    for d, i in days {
+        if d.day_start == day_start { return i; }
+    }
+    days.push(DaySummary {
+        day_start:           day_start,
+        work:                0,
+        interruption:        0,
+        pause:               0,
+        distractions:        0,
+        interruption_events: 0,
+        pause_events:        0,
+        events:              0,
+    });
+    return days.len - 1;
+}
+
+fn day_length(day_start: i64) -> i64 {
+    let next_day = platform::local_day_start(day_start + 90000);
+    if next_day <= day_start { return 86400; }
+    return next_day - day_start;
+}
+
+fn push_span(segments: Segment[>..]&, days: DaySummary[>..]&, start: i64, end: i64,
+              kind: SpanKind, source: model::Source) {
+    if end <= start { return; }
+    var cur = start;
+    while cur < end {
+        let day = platform::local_day_start(cur);
+        let next_day = platform::local_day_start(day + 90000);
+        var stop = end;
+        if next_day > day && stop > next_day { stop = next_day; }
+        if stop <= cur { stop = end; }
+        segments.push(Segment {
+            day_start: day,
+            start:     cur,
+            end:       stop,
+            kind:      kind,
+            source:    source,
+        });
+        ensure_day(days, day);
+        cur = stop;
+    }
+}
+
+// Walk the event log and produce work/interruption/pause segments, instant
+// distraction markers and the per-day day table. Returns the phase and the
+// start time of the phase open at the end of the log.
+fn analyze(text: const u8[:], now: i64, extend_open: bool,
+            segments: Segment[>..]&, markers: Marker[>..]&,
+            days: DaySummary[>..]&) -> model::Phase, i64 {
+    var phase = model::Phase.Idle;
+    var since:   i64 = 0;
+    var prev_ts: i64 = 0;
+    var since_source = model::Source.Unknown;
+
+    fn close_at(ts: i64) {
+        if phase == model::Phase.Working {
+            push_span(segments, days, since, ts, SpanKind.Work, since_source);
+        } else if phase == model::Phase.Interrupted {
+            push_span(segments, days, since, ts, SpanKind.Interruption, since_source);
+        } else if phase == model::Phase.Paused {
+            push_span(segments, days, since, ts, SpanKind.Pause, since_source);
+        }
+    }
+
+    let lines = split(text, '\n');
+    for line in lines {
+        let ev, ok = model::parse_event_line(line);
+        if !ok { continue; }
+        let day_index = ensure_day(days, platform::local_day_start(ev.ts));
+        days[day_index].events += 1;
+        match ev.kind {
+            Start => {
+                // A new start means a new daemon run. If the previous run left
+                // a span open (crash), close it at its last known event rather
+                // than counting the downtime as work.
+                if phase != model::Phase.Idle { close_at(prev_ts); }
+                phase = model::Phase.Working;
+                since = ev.ts;
+                since_source = ev.source;
+            },
+            Distraction => {
+                markers.push(Marker {
+                    day_start: platform::local_day_start(ev.ts),
+                    ts:        ev.ts,
+                    source:    ev.source,
+                });
+            },
+            Interruption => {
+                if phase != model::Phase.Interrupted {
+                    if phase != model::Phase.Idle { close_at(ev.ts); }
+                    phase = model::Phase.Interrupted;
+                    since = ev.ts;
+                    since_source = ev.source;
+                    days[day_index].interruption_events += 1;
+                }
+            },
+            Pause => {
+                if phase != model::Phase.Paused {
+                    if phase != model::Phase.Idle { close_at(ev.ts); }
+                    phase = model::Phase.Paused;
+                    since = ev.ts;
+                    since_source = ev.source;
+                    days[day_index].pause_events += 1;
+                }
+            },
+            Resume => {
+                if phase == model::Phase.Paused || phase == model::Phase.Interrupted {
+                    close_at(ev.ts);
+                    phase = model::Phase.Working;
+                    since = ev.ts;
+                    since_source = ev.source;
+                }
+            },
+            Shutdown => {
+                if phase != model::Phase.Idle { close_at(ev.ts); }
+                phase = model::Phase.Idle;
+                since = ev.ts;
+                since_source = ev.source;
+            },
+            Logoff => {
+                if phase != model::Phase.Idle { close_at(ev.ts); }
+                phase = model::Phase.Idle;
+                since = ev.ts;
+                since_source = ev.source;
+            },
+            Stop => {
+                if phase != model::Phase.Idle { close_at(ev.ts); }
+                phase = model::Phase.Idle;
+                since = ev.ts;
+                since_source = ev.source;
+            },
+            _ => {},
+        }
+        prev_ts = ev.ts;
+    }
+    if phase != model::Phase.Idle && extend_open && now > since {
+        close_at(now);
+    }
+    return phase, since;
+}
+
+// Add span durations and distraction counts into their days.
+fn aggregate(days: DaySummary[>..]&, segments: Segment[>..]&, markers: Marker[>..]&) {
+    for seg in segments {
+        let i = ensure_day(days, seg.day_start);
+        var dur = seg.end - seg.start;
+        match seg.kind {
+            Work => { days[i].work += dur; },
+            Interruption => { days[i].interruption += dur; },
+            Pause => { days[i].pause += dur; },
+        }
+    }
+    for m in markers {
+        let i = ensure_day(days, m.day_start);
+        days[i].distractions += 1;
+    }
+    sort(days) { a, b => a.day_start < b.day_start };
+}
+
+fn read_text(path: const u8[:]) -> u8[>..] {
+    var out: u8[>..] = [];
+    if !file_exists(path) { return out; }
+    if !read_file(path, out) { out.clear(); }
+    return out;
+}
+
+// Read and analyze the log into the caller's arrays. Returns the final
+// phase and the start time of the open phase.
+fn analyze_path(data_path: const u8[:], now: i64, extend_open: bool,
+                 days: DaySummary[>..]&, segments: Segment[>..]&,
+                 markers: Marker[>..]&) -> model::Phase, i64 {
+    let text = read_text(data_path);
+    let phase, since = analyze(text, now, extend_open, segments, markers, days);
+    aggregate(days, segments, markers);
+    return phase, since;
+}
+
+fn find_day(days: DaySummary[>..]&, day_start: i64) -> DaySummary, bool {
+    for d in days {
+        if d.day_start == day_start { return d, true; }
+    }
+    return DaySummary {
+        day_start:           day_start,
+        work:                0,
+        interruption:        0,
+        pause:               0,
+        distractions:        0,
+        interruption_events: 0,
+        pause_events:        0,
+        events:              0,
+    }, false;
+}
+
+fn today_summary(data_path: const u8[:], now: i64, extend_open: bool) -> DaySummary, bool {
+    var days:     DaySummary[>..] = [];
+    var segments: Segment[>..]    = [];
+    var markers:  Marker[>..]     = [];
+    let phase, since = analyze_path(data_path, now, extend_open, days, segments, markers);
+    let _ = phase;
+    let _ = since;
+    return find_day(days, platform::local_day_start(now));
+}
+
+// --- formatting helpers -------------------------------------------------
+
+fn html_escape(out: u8[>..]&, s: const u8[:]) {
+    for c in s {
+        if c == '&' { out.append("&amp;"); }
+        else if c == '<' { out.append("&lt;"); }
+        else if c == '>' { out.append("&gt;"); }
+        else if c == '"' { out.append("&quot;"); }
+        else if c == '\'' { out.append("&#39;"); }
+        else { out.push(c); }
+    }
+}
+
+fn format_duration(out: u8[>..]&, secs: i64) {
+    var s = secs;
+    if s < 0 { s = 0; }
+    let h = s / 3600;
+    let m = s % 3600 / 60;
+    let sec = s % 60;
+    if h > 0 {
+        format(out, h, "h ");
+        format_int(out, m, 10, 2, '0');
+        out.append("m ");
+    } else if m > 0 {
+        format(out, m, "m ");
+    }
+    format_int(out, sec, 10, 2, '0');
+    out.append("s");
+}
+
+fn format_hm(out: u8[>..]&, secs: i64) {
+    var s = secs;
+    if s < 0 { s = 0; }
+    let h = s / 3600;
+    let m = s % 3600 / 60;
+    if h > 0 {
+        format(out, h, "h ");
+        format_int(out, m, 10, 2, '0');
+        out.append("m");
+    } else {
+        format(out, m, "m");
+    }
+}
+
+fn format_date(out: u8[>..]&, ts: i64) {
+    platform::it_platform_local_date(ts, out);
+}
+
+fn format_clock(out: u8[>..]&, ts: i64) {
+    platform::it_platform_local_time(ts, out);
+}
+
+fn format_datetime(out: u8[>..]&, ts: i64) {
+    format_date(out, ts);
+    out.push(' ');
+    format_clock(out, ts);
+}
+
+fn write_css(out: u8[>..]&) {
+    out.append(":root { color-scheme: light; }\n");
+    out.append("* { box-sizing: border-box; }\n");
+    out.append("body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; margin: 2rem auto; max-width: 1120px; padding: 0 1.25rem; color: #1b1f24; background: #f4f6f8; line-height: 1.45; }\n");
+    out.append("h1 { margin: 0 0 .25rem; font-size: 1.8rem; }\n");
+    out.append("h2 { margin: 0 0 .75rem; font-size: 1.25rem; }\n");
+    out.append("h3 { margin: 0 0 .5rem; font-size: 1.05rem; }\n");
+    out.append(".meta { color: #5b6570; margin: 0 0 1.5rem; font-size: .9rem; }\n");
+    out.append("code { background: #e8ecf0; padding: .1rem .35rem; border-radius: 4px; }\n");
+    out.append(".card { background: #fff; border: 1px solid #dfe4e9; border-radius: 10px; padding: 1.1rem 1.25rem; margin: 0 0 1.25rem; box-shadow: 0 1px 2px rgba(0,0,0,.04); }\n");
+    out.append("table { width: 100%; border-collapse: collapse; font-size: .92rem; }\n");
+    out.append("th, td { text-align: left; padding: .45rem .55rem; border-bottom: 1px solid #e7ebef; }\n");
+    out.append("th { font-weight: 600; color: #4a5560; background: #f7f9fb; }\n");
+    out.append("td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }\n");
+    out.append("tr:last-child td { border-bottom: none; }\n");
+    out.append("tfoot td { font-weight: 600; border-top: 2px solid #dfe4e9; }\n");
+    out.append(".legend { display: flex; gap: 1.25rem; flex-wrap: wrap; margin: .25rem 0 .75rem; font-size: .9rem; color: #39424b; }\n");
+    out.append(".swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -.05rem; }\n");
+    out.append(".work { background: #2e7d32; } .interruption { background: #ef6c00; } .pause { background: #1565c0; }\n");
+    out.append(".dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; }\n");
+    out.append(".muted { color: #66727e; font-weight: 400; font-size: .88em; }\n");
+    out.append("svg { display: block; width: 100%; height: auto; font-family: inherit; }\n");
+    out.append("svg text { fill: #4a5560; font-size: 12px; }\n");
+    out.append(".markers { margin-top: .6rem; font-size: .9rem; color: #39424b; }\n");
+    out.append(".markers span { display: inline-block; margin-right: .75rem; }\n");
+    out.append(".empty { color: #66727e; font-style: italic; }\n");
+}
+
+// --- HTML rendering -----------------------------------------------------
+
+fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Work</th><th class='num'>Interruptions</th><th class='num'>Pauses</th><th class='num'>Tracked total</th><th class='num'>Work share</th><th class='num'>Distractions</th></tr></thead><tbody>");
+    var total_work:  i64 = 0;
+    var total_int:   i64 = 0;
+    var total_pause: i64 = 0;
+    var total_dist:  i64 = 0;
+    for d in days {
+        let total = d.work + d.interruption + d.pause;
+        total_work += d.work;
+        total_int += d.interruption;
+        total_pause += d.pause;
+        total_dist += d.distractions;
+        out.append("<tr><td>");
+        format_date(out, d.day_start);
+        out.append("</td><td class='num'>");
+        format_duration(out, d.work);
+        out.append("</td><td class='num'>");
+        format_duration(out, d.interruption);
+        out.append("</td><td class='num'>");
+        format_duration(out, d.pause);
+        out.append("</td><td class='num'>");
+        format_duration(out, total);
+        out.append("</td><td class='num'>");
+        let share = if total > 0 { d.work * 100 / total } else { 0 };
+        format_int(out, share, 10, 0, ' ');
+        out.append("%");
+        out.append("</td><td class='num'>");
+        format_int(out, d.distractions, 10, 0, ' ');
+        out.append("</td></tr>");
+    }
+    let grand = total_work + total_int + total_pause;
+    out.append("</tbody><tfoot><tr><td>Total</td><td class='num'>");
+    format_duration(out, total_work);
+    out.append("</td><td class='num'>");
+    format_duration(out, total_int);
+    out.append("</td><td class='num'>");
+    format_duration(out, total_pause);
+    out.append("</td><td class='num'>");
+    format_duration(out, grand);
+    out.append("</td><td class='num'>");
+    let share = if grand > 0 { total_work * 100 / grand } else { 0 };
+    format_int(out, share, 10, 0, ' ');
+    out.append("%");
+    out.append("</td><td class='num'>");
+    format_int(out, total_dist, 10, 0, ' ');
+    out.append("</td></tr></tfoot></table>");
+}
+
+fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
+    let chart_x = 120;
+    let chart_w = 720;
+    let row_h = 34;
+    var height = days.len * row_h + 12;
+    if height < 46 { height = 46; }
+    var max_total: i64 = 0;
+    for d in days {
+        let t = d.work + d.interruption + d.pause;
+        if t > max_total { max_total = t; }
+    }
+    out.append("<svg viewBox='0 0 1040 ");
+    format_int(out, height, 10, 0, ' ');
+    out.append("' role='img' aria-label='Daily work and interruption time'>");
+    for d, i in days {
+        let y = i * row_h + 8;
+        var work_px = if max_total > 0 { d.work * chart_w / max_total } else { 0 };
+        var int_px = if max_total > 0 { d.interruption * chart_w / max_total } else { 0 };
+        var pause_px = if max_total > 0 { d.pause * chart_w / max_total } else { 0 };
+        if d.work > 0 && work_px < 1 { work_px = 1; }
+        if d.interruption > 0 && int_px < 1 { int_px = 1; }
+        if d.pause > 0 && pause_px < 1 { pause_px = 1; }
+        out.append("<text x='0' y='");
+        format(out, y + 15);
+        out.append("'>");
+        format_date(out, d.day_start);
+        out.append("</text>");
+        out.append("<rect x='");
+        format(out, chart_x);
+        out.append("' y='");
+        format(out, y);
+        out.append("' width='");
+        format(out, chart_w);
+        out.append("' height='20' rx='3' fill='#e8ecf0'/>");
+        var x = chart_x;
+        if work_px > 0 {
+            out.append("<rect x='");
+            format(out, x);
+            out.append("' y='");
+            format(out, y);
+            out.append("' width='");
+            format(out, work_px);
+            out.append("' height='20' fill='#2e7d32'><title>Work ");
+            format_duration(out, d.work);
+            out.append("</title></rect>");
+            x += work_px;
+        }
+        if int_px > 0 {
+            out.append("<rect x='");
+            format(out, x);
+            out.append("' y='");
+            format(out, y);
+            out.append("' width='");
+            format(out, int_px);
+            out.append("' height='20' fill='#ef6c00'><title>Interruptions ");
+            format_duration(out, d.interruption);
+            out.append("</title></rect>");
+            x += int_px;
+        }
+        if pause_px > 0 {
+            out.append("<rect x='");
+            format(out, x);
+            out.append("' y='");
+            format(out, y);
+            out.append("' width='");
+            format(out, pause_px);
+            out.append("' height='20' fill='#1565c0'><title>Pauses ");
+            format_duration(out, d.pause);
+            out.append("</title></rect>");
+            x += pause_px;
+        }
+        out.append("<text x='850' y='");
+        format(out, y + 15);
+        out.append("'>");
+        format_hm(out, d.work);
+        out.append(" work / ");
+        format_hm(out, d.interruption);
+        out.append(" int");
+        if d.pause > 0 {
+            out.append(" / ");
+            format_hm(out, d.pause);
+            out.append(" pause");
+        }
+        out.append("</text>");
+    }
+    out.append("</svg>");
+}
+
+fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&) {
+    let x0 = 60;
+    let w = 720;
+    let y = 8;
+    let h = 22;
+    out.append("<svg viewBox='0 0 840 48' role='img' aria-label='24 hour timeline'>");
+    out.append("<rect x='");
+    format(out, x0);
+    out.append("' y='");
+    format(out, y);
+    out.append("' width='");
+    format(out, w);
+    out.append("' height='");
+    format(out, h);
+    out.append("' rx='3' fill='#e8ecf0'/>");
+    let len = day_length(day.day_start);
+    for seg in segments {
+        if seg.day_start != day.day_start { continue; }
+        var off = seg.start - day.day_start;
+        var dur = seg.end - seg.start;
+        if off < 0 { off = 0; }
+        if off > len { off = len; }
+        if off + dur > len { dur = len - off; }
+        if dur <= 0 { continue; }
+        let px = off * w / len;
+        var pw = dur * w / len;
+        if pw < 1 { pw = 1; }
+        let fill = if seg.kind == SpanKind.Work { "#2e7d32" } else if seg.kind == SpanKind.Interruption { "#ef6c00" } else { "#1565c0" };
+        out.append("<rect x='");
+        format(out, x0 + px);
+        out.append("' y='");
+        format(out, y);
+        out.append("' width='");
+        format(out, pw);
+        out.append("' height='");
+        format(out, h);
+        out.append("' fill='");
+        out.append(fill);
+        out.append("'><title>");
+        out.append(span_kind_name(seg.kind));
+        out.append(" ");
+        format_clock(out, seg.start);
+        out.append(" - ");
+        format_clock(out, seg.end);
+        out.append("</title></rect>");
+    }
+    for tick in 5 {
+        let hour = tick * 6;
+        let tx = x0 + hour * w / 24;
+        out.append("<line x1='");
+        format(out, tx);
+        out.append("' y1='");
+        format(out, y + h);
+        out.append("' x2='");
+        format(out, tx);
+        out.append("' y2='");
+        format(out, y + h + 4);
+        out.append("' stroke='#b7c0c8'/>");
+        out.append("<text x='");
+        format(out, tx);
+        out.append("' y='42' text-anchor='");
+        out.append(if tick == 0 { "start" } else if tick == 4 { "end" } else { "middle" });
+        out.append("'>");
+        format_int(out, hour, 10, 2, '0');
+        out.append(":00</text>");
+    }
+    out.append("</svg>");
+}
+
+fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, markers: Marker[>..]&) {
+    out.append("<section class='card'><h3>");
+    format_date(out, day.day_start);
+    out.append(" <span class='muted'>");
+    format_duration(out, day.work);
+    out.append(" work · ");
+    format_duration(out, day.interruption);
+    out.append(" interruptions · ");
+    format_duration(out, day.pause);
+    out.append(" pauses · ");
+    format_int(out, day.distractions, 10, 0, ' ');
+    out.append(" distractions</span></h3>");
+    render_timeline(out, day, segments);
+
+    out.append("<table><thead><tr><th>Start</th><th>End</th><th>Kind</th><th>Source</th><th class='num'>Duration</th></tr></thead><tbody>");
+    var count = 0;
+    for seg in segments {
+        if seg.day_start != day.day_start { continue; }
+        count += 1;
+        out.append("<tr><td>");
+        format_clock(out, seg.start);
+        out.append("</td><td>");
+        format_clock(out, seg.end);
+        out.append("</td><td><span class='dot ");
+        out.append(span_kind_class(seg.kind));
+        out.append("'></span>");
+        out.append(span_kind_name(seg.kind));
+        out.append("</td><td>");
+        html_escape(out, model::source_name(seg.source));
+        out.append("</td><td class='num'>");
+        format_duration(out, seg.end - seg.start);
+        out.append("</td></tr>");
+    }
+    if count == 0 {
+        out.append("<tr><td colspan='5' class='empty'>No tracked spans</td></tr>");
+    }
+    out.append("</tbody></table>");
+
+    var marker_count = 0;
+    for m in markers {
+        if m.day_start == day.day_start { marker_count += 1; }
+    }
+    if marker_count > 0 {
+        out.append("<div class='markers'><strong>Distractions:</strong> ");
+        for m in markers {
+            if m.day_start != day.day_start { continue; }
+            out.append("<span>");
+            format_clock(out, m.ts);
+            out.append("</span>");
+        }
+        out.append("</div>");
+    }
+    out.append("</section>");
+}
+
+fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
+                markers: Marker[>..]&, data_path: const u8[:], generated_at: i64,
+                date_filter: const u8[:]) {
+    out.append("<!DOCTYPE html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>Interruptions Summary</title>\n<style>\n");
+    write_css(out);
+    out.append("</style>\n</head>\n<body>\n<h1>Interruptions Summary</h1>\n<p class='meta'>Data: <code>");
+    html_escape(out, data_path);
+    out.append("</code> · Generated: ");
+    format_datetime(out, generated_at);
+    if date_filter.len > 0 {
+        out.append(" · Date filter: ");
+        html_escape(out, date_filter);
+    }
+    out.append(" · Days: ");
+    format_int(out, days.len, 10, 0, ' ');
+    out.append("</p>\n");
+
+    if days.len == 0 {
+        out.append("<section class='card'><p class='empty'>No events recorded.</p></section>\n");
+        out.append("</body>\n</html>\n");
+        return;
+    }
+
+    out.append("<section class='card'><h2>Daily Totals</h2>");
+    render_table(out, days);
+    out.append("</section>\n");
+
+    out.append("<section class='card'><h2>Work vs Interruption Time</h2>");
+    out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch pause'></span>Pauses</span></div>");
+    render_daily_chart(out, days);
+    out.append("</section>\n");
+
+    out.append("<h2>Daily Detail</h2>\n");
+    for d in days {
+        render_day_detail(out, d, segments, markers);
+        out.push('\n');
+    }
+    out.append("</body>\n</html>\n");
+}
+
+// Keep only the days matching the optional YYYY-MM-DD filter.
+fn filter_days(days: DaySummary[>..]&, date_filter: const u8[:]) -> DaySummary[>..] {
+    var kept: DaySummary[>..] = [];
+    if date_filter.len == 0 {
+        for d in days { kept.push(d); }
+        return kept;
+    }
+    for d in days {
+        var date: u8[>..] = [];
+        format_date(date, d.day_start);
+        if date == date_filter { kept.push(d); }
+    }
+    return kept;
+}
+
+fn generate_file(data_path: const u8[:], out_path: const u8[:], date_filter: const u8[:],
+                  now: i64, extend_open: bool) -> bool {
+    let text = read_text(data_path);
+    var days:     DaySummary[>..] = [];
+    var segments: Segment[>..]    = [];
+    var markers:  Marker[>..]     = [];
+    let phase, since = analyze(text, now, extend_open, segments, markers, days);
+    let _ = phase;
+    let _ = since;
+    aggregate(days, segments, markers);
+    let shown = filter_days(days, date_filter);
+    var html: u8[>..] = [];
+    render_html(html, shown, segments, markers, data_path, now, date_filter);
+    platform::it_platform_ensure_parent_dir(out_path);
+    return write_file_atomic(out_path, html);
+}
