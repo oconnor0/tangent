@@ -166,9 +166,12 @@ zig cc -target x86_64-windows-gnu -Wall -Wextra -c native.c -I <goose.h include 
 ```
 
 The actual Windows tray/hotkey/session behavior was not run on Windows in the
-Linux environment where this was developed; the Linux GUI paths (X11 tray,
-global hotkeys, `zenity` status dialog) were not exercised on a live display,
-only compiled and covered headlessly.
+Linux environment where this was developed. On Linux the X11 tray icon was
+verified on a live X11 display (MATE notification area): the daemon reported
+`tray=true hotkeys=true screen_lock=true` and its window docked into the
+`notification-area-applet` at 27x22 with the drawn icon visible. Global hotkey
+presses, tray clicks and the `zenity` status dialog were not driven by the
+automated headless suite.
 
 ## Known limitations
 

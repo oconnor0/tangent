@@ -34,6 +34,7 @@
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <X11/Xlib.h>
+#include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/keysym.h>
 #endif
@@ -334,6 +335,16 @@ static Window x11_create_tray(Display *dpy) {
     Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, screen), 0, 0, 22, 22, 0,
                                       BlackPixel(dpy, screen), WhitePixel(dpy, screen));
     if (!win) return 0;
+    XSizeHints hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.flags = PSize | PMinSize | PMaxSize;
+    hints.width = 22;
+    hints.height = 22;
+    hints.min_width = 22;
+    hints.min_height = 22;
+    hints.max_width = 22;
+    hints.max_height = 22;
+    XSetWMNormalHints(dpy, win, &hints);
     XSelectInput(dpy, win, ButtonPressMask | ExposureMask | StructureNotifyMask);
     unsigned long info[2];
     info[0] = 0; /* XEMBED_VERSION */
@@ -349,12 +360,14 @@ static Window x11_create_tray(Display *dpy) {
     memset(&ev, 0, sizeof(ev));
     ev.xclient.type = ClientMessage;
     ev.xclient.window = manager;
-    ev.xclient.message_type = XInternAtom(dpy, "MANAGER", False);
+    /* Dock with the system tray manager: _NET_SYSTEM_TRAY_OPCODE with
+       SYSTEM_TRAY_REQUEST_DOCK (0) and our window in data.l[2]. */
+    ev.xclient.message_type = XInternAtom(dpy, "_NET_SYSTEM_TRAY_OPCODE", False);
     ev.xclient.format = 32;
     ev.xclient.data.l[0] = CurrentTime;
-    ev.xclient.data.l[1] = (long)sel;
+    ev.xclient.data.l[1] = 0;
     ev.xclient.data.l[2] = (long)win;
-    XSendEvent(dpy, manager, False, StructureNotifyMask, &ev);
+    XSendEvent(dpy, manager, False, NoEventMask, &ev);
     XMapWindow(dpy, win);
     XFlush(dpy);
     return win;
