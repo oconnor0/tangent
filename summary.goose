@@ -405,7 +405,7 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
         let t = d.work + d.interruption + d.pause;
         if t > max_total { max_total = t; }
     }
-    out.append("<svg viewBox='0 0 1040 ");
+    out.append("<svg viewBox='0 0 1200 ");
     format_int(out, height, 10, 0, ' ');
     out.append("' role='img' aria-label='Daily work and interruption time'>");
     for d, i in days {

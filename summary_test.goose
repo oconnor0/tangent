@@ -81,7 +81,7 @@ fn check_main_day_html() {
     has_text(html, "Daily Totals", "totals section");
     has_text(html, "Work vs Interruption Time", "chart section");
     has_text(html, "Daily Detail", "detail section");
-    has_text(html, "<svg viewBox='0 0 1040 46'", "daily bar chart svg");
+    has_text(html, "<svg viewBox='0 0 1200 46'", "daily bar chart svg");
     has_text(html, "2026-01-01", "date shown");
     has_text(html, "1h 10m 00s", "work duration shown");
     has_text(html, "30m 00s", "interruption duration shown");
