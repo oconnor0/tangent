@@ -307,6 +307,10 @@ bool it_platform_platform_name(gs_rref out) {
 static Display *g_dpy = NULL;
 static Window g_tray_window = 0;
 static GC g_tray_gc = NULL;
+static Atom g_tray_sel_atom = 0;
+static Window g_tray_manager = 0;
+static bool g_tray_docked = false;
+static time_t g_last_tray_request = 0;
 static KeyCode g_keycodes[4] = {0, 0, 0, 0};
 static char g_logind_session[128] = "";
 static int g_lock_state = -1;
@@ -323,39 +327,8 @@ static void x11_draw_tray(void) {
     XFlush(g_dpy);
 }
 
-static Window x11_create_tray(Display *dpy) {
-    int screen = DefaultScreen(dpy);
-    char sel_name[64];
-    snprintf(sel_name, sizeof(sel_name), "_NET_SYSTEM_TRAY_S%d", screen);
-    Atom sel = XInternAtom(dpy, sel_name, False);
-    if (sel == None) return 0;
-    Window manager = XGetSelectionOwner(dpy, sel);
-    if (manager == None) return 0;
-
-    Window win = XCreateSimpleWindow(dpy, RootWindow(dpy, screen), 0, 0, 22, 22, 0,
-                                      BlackPixel(dpy, screen), WhitePixel(dpy, screen));
-    if (!win) return 0;
-    XSizeHints hints;
-    memset(&hints, 0, sizeof(hints));
-    hints.flags = PSize | PMinSize | PMaxSize;
-    hints.width = 22;
-    hints.height = 22;
-    hints.min_width = 22;
-    hints.min_height = 22;
-    hints.max_width = 22;
-    hints.max_height = 22;
-    XSetWMNormalHints(dpy, win, &hints);
-    XSelectInput(dpy, win, ButtonPressMask | ExposureMask | StructureNotifyMask);
-    unsigned long info[2];
-    info[0] = 0; /* XEMBED_VERSION */
-    info[1] = 1; /* XEMBED_MAPPED */
-    XChangeProperty(dpy, win, XInternAtom(dpy, "_XEMBED_INFO", False), XA_CARDINAL, 32,
-                     PropModeReplace, (unsigned char *)info, 2);
-    g_tray_gc = XCreateGC(dpy, win, 0, NULL);
-    g_tray_window = win;
-    x11_draw_tray();
-    XStoreName(dpy, win, "Interruptions");
-
+static void x11_send_dock_request(Display *dpy, Window win, Window manager) {
+    if (!dpy || !win || manager == None) return;
     XEvent ev;
     memset(&ev, 0, sizeof(ev));
     ev.xclient.type = ClientMessage;
@@ -369,6 +342,58 @@ static Window x11_create_tray(Display *dpy) {
     ev.xclient.data.l[2] = (long)win;
     XSendEvent(dpy, manager, False, NoEventMask, &ev);
     XMapWindow(dpy, win);
+    XFlush(dpy);
+    g_last_tray_request = time(NULL);
+    g_tray_docked = false;
+}
+
+static Window x11_create_tray(Display *dpy) {
+    int screen = DefaultScreen(dpy);
+    char sel_name[64];
+    snprintf(sel_name, sizeof(sel_name), "_NET_SYSTEM_TRAY_S%d", screen);
+    Atom sel = XInternAtom(dpy, sel_name, False);
+    if (sel == None) return 0;
+
+    /* override_redirect keeps the window manager from framing the icon
+       before the tray manager can reparent it into its socket. */
+    XSetWindowAttributes attrs;
+    memset(&attrs, 0, sizeof(attrs));
+    attrs.override_redirect = True;
+    attrs.background_pixel = BlackPixel(dpy, screen);
+    attrs.border_pixel = BlackPixel(dpy, screen);
+    attrs.event_mask = ButtonPressMask | ExposureMask | StructureNotifyMask;
+    Window win = XCreateWindow(dpy, RootWindow(dpy, screen), -100, -100, 22, 22, 0,
+                                CopyFromParent, InputOutput, CopyFromParent,
+                                CWOverrideRedirect | CWBackPixel | CWBorderPixel | CWEventMask,
+                                &attrs);
+    if (!win) return 0;
+    XSizeHints hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.flags = PSize | PMinSize | PMaxSize;
+    hints.width = 22;
+    hints.height = 22;
+    hints.min_width = 22;
+    hints.min_height = 22;
+    hints.max_width = 22;
+    hints.max_height = 22;
+    XSetWMNormalHints(dpy, win, &hints);
+    unsigned long info[2];
+    info[0] = 0; /* XEMBED_VERSION */
+    info[1] = 1; /* XEMBED_MAPPED */
+    XChangeProperty(dpy, win, XInternAtom(dpy, "_XEMBED_INFO", False), XA_CARDINAL, 32,
+                     PropModeReplace, (unsigned char *)info, 2);
+    g_tray_gc = XCreateGC(dpy, win, 0, NULL);
+    g_tray_window = win;
+    g_tray_sel_atom = sel;
+    g_tray_manager = XGetSelectionOwner(dpy, sel);
+    x11_draw_tray();
+    XStoreName(dpy, win, "Interruptions");
+
+    if (g_tray_manager != None) {
+        x11_send_dock_request(dpy, win, g_tray_manager);
+    } else {
+        fprintf(stderr, "interruptions: no XEmbed system tray manager yet; will dock when one appears\n");
+    }
     XFlush(dpy);
     return win;
 }
@@ -553,9 +578,36 @@ static int x11_poll_events(void) {
             else if (ev.xbutton.button == Button3) push_event(IT_EV_QUIT);
         } else if (ev.type == Expose && ev.xexpose.window == g_tray_window) {
             x11_draw_tray();
+        } else if (ev.type == ReparentNotify && ev.xreparent.window == g_tray_window) {
+            bool was_docked = g_tray_docked;
+            if (ev.xreparent.parent == RootWindow(g_dpy, DefaultScreen(g_dpy))) {
+                g_tray_docked = false;
+            } else {
+                g_tray_docked = true;
+            }
+            if (g_tray_docked && !was_docked) {
+                fprintf(stderr, "interruptions: tray icon docked\n");
+            }
         }
     }
     XFlush(g_dpy);
+
+    /* Re-dock if the tray manager was not there at startup, restarted, or
+       did not embed the icon yet. */
+    if (g_tray_window && g_tray_sel_atom) {
+        Window mgr = XGetSelectionOwner(g_dpy, g_tray_sel_atom);
+        if (mgr != g_tray_manager) {
+            g_tray_manager = mgr;
+            g_tray_docked = false;
+            if (mgr != None) x11_send_dock_request(g_dpy, g_tray_window, mgr);
+        }
+        if (g_tray_manager != None && !g_tray_docked) {
+            time_t now = time(NULL);
+            if (now != g_last_tray_request) {
+                x11_send_dock_request(g_dpy, g_tray_window, g_tray_manager);
+            }
+        }
+    }
 
     reap_children();
 
