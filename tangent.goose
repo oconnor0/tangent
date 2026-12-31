@@ -66,6 +66,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
 
     var t = model::new_tracker();
     let start_ts = app::current_ts();
+    t.since = start_ts;
     model::write_status_file(data_path, t, true, start_ts);
     let _ = platform::set_tray_state(platform::TRAY_IDLE);
     platform::it_platform_set_menu_status(model::phase_name(t.phase), t.since);
@@ -119,6 +120,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
         if flash_until > 0 && ts >= flash_until {
             flash_until = 0;
             let _ = platform::set_tray_state(app::tray_state_for_phase(t.phase));
+            platform::it_platform_set_menu_status(model::phase_name(t.phase), t.since);
         }
         if headless {
             sleep_ms(2);

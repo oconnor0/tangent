@@ -39,11 +39,12 @@ fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
     model::write_status_file(data_path, t, true, ts);
     if kind == model::Kind.Distraction {
         let _ = platform::set_tray_state(platform::TRAY_DISTRACTION);
+        platform::it_platform_set_menu_status("distracted", ts);
     } else {
         let _ = platform::set_tray_state(tray_state_for_phase(t.phase));
+        platform::it_platform_set_menu_status(model::phase_name(t.phase), t.since);
     }
     update_tooltip(t);
-    platform::it_platform_set_menu_status(model::phase_name(t.phase), t.since);
     return wrote;
 }
 

@@ -33,9 +33,12 @@ hooks.
   source `hotkey`; `Q` still flashes the distraction diamond and returns to
   idle.
 - Left click the tray icon for a status dialog; right click opens a context menu
-  showing the current state and its duration, action items for Distraction,
-  Interruption, Pause and Resume (each marked with its hotkey), then **Status**,
-  **Show HTML**, and **Quit**.
+  whose header shows the current state (`Working`, `Paused`, `Interrupted`,
+  `Idle`, `Distracted`) on the left and its elapsed duration on the right, then
+  action items for Distraction, Interruption, Pause and Resume (underlined
+  accelerator letters, with the `Super+Shift+...` hotkey right-aligned), then
+  **Status**, **Show HTML**, and **Exit**. Typing a menu accelerator while the
+  menu is open activates that item; `Escape` dismisses the menu.
 - The tray icon shows the current state, using the same colors as the HTML
   report and a consistent white glyph:
 
@@ -223,8 +226,8 @@ about 3 seconds, orange `#c2410c` with the white stop square on `w`, blue
 `#1565c0` with the white pause bars on `e`, and green again on `r`. The pixel
 captures matched the shared mask geometry: 16 px symbol height, a 16x16 stop
 square, two 5x16 pause bars, and symmetric triangle/diamond glyphs. A synthetic
-right click opened the 180x92 context menu (`Status`, `Show HTML`, `Quit`);
-selecting `Quit` exited cleanly. The live `Status` / `Show HTML` menu actions
+right click opened the tray context menu (`Status`, `Show HTML`, `Exit`);
+selecting `Exit` exited cleanly. The live `Status` / `Show HTML` menu actions
 and the Windows runtime were not driven by the automated headless suite.
 
 ## CI and releases

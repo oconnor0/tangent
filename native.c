@@ -160,14 +160,34 @@ static void format_menu_duration(int64_t secs, char *buf, size_t cap) {
     else snprintf(buf, cap, "%llds", s);
 }
 
-static void build_menu_header(char *buf, size_t cap) {
-    if (g_menu_state[0] == 0) strcpy(g_menu_state, "idle");
-    if (strcmp(g_menu_state, "idle") == 0 || g_menu_since <= 0) {
-        snprintf(buf, cap, "State: %s", g_menu_state);
+static void state_display_name(const char *state, char *buf, size_t cap) {
+    if (!state || !state[0]) {
+        snprintf(buf, cap, "Idle");
+    } else if (strcmp(state, "working") == 0 || strcmp(state, "Working") == 0) {
+        snprintf(buf, cap, "Working");
+    } else if (strcmp(state, "interrupted") == 0 || strcmp(state, "Interrupted") == 0) {
+        snprintf(buf, cap, "Interrupted");
+    } else if (strcmp(state, "paused") == 0 || strcmp(state, "Paused") == 0) {
+        snprintf(buf, cap, "Paused");
+    } else if (strcmp(state, "idle") == 0 || strcmp(state, "Idle") == 0) {
+        snprintf(buf, cap, "Idle");
+    } else if (strcmp(state, "distracted") == 0 || strcmp(state, "Distracted") == 0 ||
+               strcmp(state, "distraction") == 0) {
+        snprintf(buf, cap, "Distracted");
     } else {
+        snprintf(buf, cap, "%s", state);
+    }
+}
+
+static void build_menu_header(char *left, size_t left_cap,
+                               char *right, size_t right_cap) {
+    if (g_menu_state[0] == 0) strcpy(g_menu_state, "idle");
+    state_display_name(g_menu_state, left, left_cap);
+    right[0] = 0;
+    if (g_menu_since > 0) {
         char dur[48];
         format_menu_duration((int64_t)time(NULL) - g_menu_since, dur, sizeof(dur));
-        snprintf(buf, cap, "State: %s (%s)", g_menu_state, dur);
+        snprintf(right, right_cap, "%s", dur);
     }
 }
 
@@ -638,25 +658,49 @@ enum {
     X11_MENU_COUNT = 8
 };
 
-static const char *const X11_MENU_LABELS[X11_MENU_COUNT] = {
-    "",
-    "Distraction (Super+Shift+Q)",
-    "Interruption (Super+Shift+W)",
-    "Pause (Super+Shift+E)",
-    "Resume (Super+Shift+R)",
-    "Status",
-    "Show HTML",
-    "Quit"
+typedef struct {
+    const char *label;
+    const char *shortcut;
+} X11MenuItem;
+
+static const X11MenuItem X11_MENU_ITEMS[X11_MENU_COUNT] = {
+    {"", ""},
+    {"Distraction (&Q)", "Super+Shift+Q"},
+    {"Interruption (&W)", "Super+Shift+W"},
+    {"Pause (&E)", "Super+Shift+E"},
+    {"Resume (&R)", "Super+Shift+R"},
+    {"&Status", ""},
+    {"Show &HTML", ""},
+    {"E&xit", ""}
 };
 
-static const char *x11_menu_label(int idx, const char *header) {
-    if (idx == X11_MENU_HEADER) return header;
-    if (idx > 0 && idx < X11_MENU_COUNT) return X11_MENU_LABELS[idx];
-    return "";
+static void x11_draw_menu_text(Display *dpy, Window menu, GC gc, XFontStruct *font,
+                                int x, int baseline, const char *text) {
+    if (!font) return;
+    char visible[256];
+    int n = 0;
+    int mark = -1;
+    for (int i = 0; text[i] && n < (int)sizeof(visible) - 1; i++) {
+        if (text[i] == '&' && text[i + 1]) {
+            i++;
+            mark = n;
+        }
+        visible[n++] = text[i];
+    }
+    visible[n] = 0;
+    XDrawString(dpy, menu, gc, x, baseline, visible, n);
+    if (mark >= 0) {
+        int before = XTextWidth(font, visible, mark);
+        int width = XTextWidth(font, visible + mark, 1);
+        if (width < 1) width = 1;
+        XDrawLine(dpy, menu, gc, x + before, baseline + 2,
+                   x + before + width, baseline + 2);
+    }
 }
 
 static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int hover,
-                           XFontStruct *font, unsigned long hover_px, const char *header) {
+                           XFontStruct *font, unsigned long hover_px,
+                           const char *header_left, const char *header_right) {
     int screen = DefaultScreen(dpy);
     XSetForeground(dpy, gc, WhitePixel(dpy, screen));
     XFillRectangle(dpy, menu, gc, 0, 0, (unsigned)w, (unsigned)h);
@@ -668,8 +712,13 @@ static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int ho
         }
         XSetForeground(dpy, gc, BlackPixel(dpy, screen));
         if (font) {
-            const char *label = x11_menu_label(i, header);
-            XDrawString(dpy, menu, gc, 10, iy + 19, label, (int)strlen(label));
+            const char *label = i == X11_MENU_HEADER ? header_left : X11_MENU_ITEMS[i].label;
+            x11_draw_menu_text(dpy, menu, gc, font, 10, iy + 19, label);
+            const char *right = i == X11_MENU_HEADER ? header_right : X11_MENU_ITEMS[i].shortcut;
+            if (right[0]) {
+                int sw = XTextWidth(font, right, (int)strlen(right));
+                XDrawString(dpy, menu, gc, w - 10 - sw, iy + 19, right, (int)strlen(right));
+            }
         }
     }
     XSetForeground(dpy, gc, BlackPixel(dpy, screen));
@@ -679,6 +728,30 @@ static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int ho
         XDrawLine(dpy, menu, gc, 4, sy, w - 4, sy);
     }
     XFlush(dpy);
+}
+
+static int x11_menu_event(int idx) {
+    if (idx == X11_MENU_DISTRACTION) return IT_EV_DISTRACTION;
+    if (idx == X11_MENU_INTERRUPTION) return IT_EV_INTERRUPTION;
+    if (idx == X11_MENU_PAUSE) return IT_EV_PAUSE;
+    if (idx == X11_MENU_RESUME) return IT_EV_RESUME;
+    if (idx == X11_MENU_STATUS) return IT_EV_TRAY;
+    if (idx == X11_MENU_SHOW_HTML) return IT_EV_SHOW_HTML;
+    if (idx == X11_MENU_QUIT) return IT_EV_QUIT;
+    return 0;
+}
+
+static char x11_menu_mnemonic(int idx) {
+    if (idx <= X11_MENU_HEADER || idx >= X11_MENU_COUNT) return 0;
+    const char *label = X11_MENU_ITEMS[idx].label;
+    for (int i = 0; label[i]; i++) {
+        if (label[i] == '&' && label[i + 1]) {
+            char c = label[i + 1];
+            if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+            return c;
+        }
+    }
+    return 0;
 }
 
 static int x11_menu_hit(int root_x, int root_y, int mx, int my, int menu_w) {
@@ -700,8 +773,9 @@ static int x11_run_menu(Display *dpy) {
     XQueryPointer(dpy, root, &root_ret, &child_ret, &root_x, &root_y,
                    &win_x, &win_y, &mask);
 
-    char header[256];
-    build_menu_header(header, sizeof(header));
+    char header_left[64];
+    char header_right[64];
+    build_menu_header(header_left, sizeof(header_left), header_right, sizeof(header_right));
     int menu_w = X11_MENU_W;
     int menu_h = X11_MENU_PAD * 2 + X11_MENU_ITEM_H * X11_MENU_COUNT;
     int screen_w = DisplayWidth(dpy, screen);
@@ -718,7 +792,7 @@ static int x11_run_menu(Display *dpy) {
     attrs.override_redirect = True;
     attrs.background_pixel = WhitePixel(dpy, screen);
     attrs.border_pixel = BlackPixel(dpy, screen);
-    attrs.event_mask = ExposureMask | ButtonPressMask | ButtonReleaseMask |
+    attrs.event_mask = ExposureMask | KeyPressMask | ButtonPressMask | ButtonReleaseMask |
                         PointerMotionMask | LeaveWindowMask | StructureNotifyMask;
     Window menu = XCreateWindow(dpy, root, mx, my, (unsigned)menu_w, (unsigned)menu_h, 1,
                                  CopyFromParent, InputOutput, CopyFromParent,
@@ -736,6 +810,11 @@ static int x11_run_menu(Display *dpy) {
                         GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
     XMapRaised(dpy, menu);
     XFlush(dpy);
+    XSync(dpy, False);
+    if (XGrabKeyboard(dpy, menu, False, GrabModeAsync, GrabModeAsync, CurrentTime) != GrabSuccess) {
+        XSetInputFocus(dpy, menu, RevertToParent, CurrentTime);
+    }
+    XFlush(dpy);
 
     int result = 0;
     int hover = -1;
@@ -744,34 +823,44 @@ static int x11_run_menu(Display *dpy) {
         XEvent ev;
         XNextEvent(dpy, &ev);
         if (ev.type == Expose && ev.xexpose.window == menu) {
-            x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header);
+            x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header_left, header_right);
         } else if (ev.type == MotionNotify) {
             int idx = x11_menu_hit(ev.xmotion.x_root, ev.xmotion.y_root, mx, my, menu_w);
             if (idx != hover) {
                 hover = idx;
-                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header);
+                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header_left, header_right);
             }
         } else if (ev.type == LeaveNotify) {
             if (hover != -1) {
                 hover = -1;
-                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header);
+                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header_left, header_right);
             }
         } else if (ev.type == ButtonPress) {
             if (ev.xbutton.button == Button1) {
                 int idx = x11_menu_hit(ev.xbutton.x_root, ev.xbutton.y_root, mx, my, menu_w);
-                if (idx == X11_MENU_DISTRACTION) result = IT_EV_DISTRACTION;
-                else if (idx == X11_MENU_INTERRUPTION) result = IT_EV_INTERRUPTION;
-                else if (idx == X11_MENU_PAUSE) result = IT_EV_PAUSE;
-                else if (idx == X11_MENU_RESUME) result = IT_EV_RESUME;
-                else if (idx == X11_MENU_STATUS) result = IT_EV_TRAY;
-                else if (idx == X11_MENU_SHOW_HTML) result = IT_EV_SHOW_HTML;
-                else if (idx == X11_MENU_QUIT) result = IT_EV_QUIT;
+                result = x11_menu_event(idx);
             }
             done = true;
         } else if (ev.type == KeyPress) {
-            x11_handle_hotkey(ev.xkey.keycode);
+            char keybuf[8];
+            KeySym keysym = 0;
+            int n = XLookupString(&ev.xkey, keybuf, (int)sizeof(keybuf), &keysym, NULL);
+            if (keysym == XK_Escape) {
+                done = true;
+            } else if (n > 0) {
+                char c = keybuf[0];
+                if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+                for (int i = X11_MENU_HEADER + 1; i < X11_MENU_COUNT; i++) {
+                    if (x11_menu_mnemonic(i) == c) {
+                        result = x11_menu_event(i);
+                        done = true;
+                        break;
+                    }
+                }
+            }
         }
     }
+    XUngrabKeyboard(dpy, CurrentTime);
     XUngrabPointer(dpy, CurrentTime);
     if (font) XFreeFont(dpy, font);
     XFreeGC(dpy, gc);
@@ -1059,28 +1148,37 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         } else if (lParam == WM_RBUTTONUP) {
             HMENU menu = CreatePopupMenu();
             if (menu) {
-                char header[256];
-                wchar_t wheader[256];
-                build_menu_header(header, sizeof(header));
-                MultiByteToWideChar(CP_UTF8, 0, header, -1, wheader, 256);
+                char header_left[64];
+                char header_right[64];
+                char header[160];
+                wchar_t wheader[160];
+                build_menu_header(header_left, sizeof(header_left),
+                                   header_right, sizeof(header_right));
+                if (header_right[0]) {
+                    snprintf(header, sizeof(header), "%s\t%s", header_left, header_right);
+                } else {
+                    snprintf(header, sizeof(header), "%s", header_left);
+                }
+                MultiByteToWideChar(CP_UTF8, 0, header, -1, wheader, 160);
                 AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, 0, wheader);
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
                 AppendMenuW(menu, MF_STRING, WIN_MENU_DISTRACTION,
-                             L"Distraction (Super+Shift+Q)");
+                             L"Distraction (&Q)\tSuper+Shift+Q");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_INTERRUPTION,
-                             L"Interruption (Super+Shift+W)");
+                             L"Interruption (&W)\tSuper+Shift+W");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_PAUSE,
-                             L"Pause (Super+Shift+E)");
+                             L"Pause (&E)\tSuper+Shift+E");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_RESUME,
-                             L"Resume (Super+Shift+R)");
+                             L"Resume (&R)\tSuper+Shift+R");
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-                AppendMenuW(menu, MF_STRING, WIN_MENU_STATUS, L"Status");
-                AppendMenuW(menu, MF_STRING, WIN_MENU_SHOW_HTML, L"Show HTML");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_STATUS, L"&Status");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_SHOW_HTML, L"Show &HTML");
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-                AppendMenuW(menu, MF_STRING, WIN_MENU_QUIT, L"Quit");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_QUIT, L"E&xit");
                 POINT pt;
                 GetCursorPos(&pt);
                 SetForegroundWindow(hwnd);
+                SendMessageW(hwnd, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEACCEL), 0);
                 int cmd = TrackPopupMenu(menu,
                                           TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
                                           pt.x, pt.y, 0, hwnd, NULL);
