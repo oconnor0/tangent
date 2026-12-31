@@ -51,9 +51,9 @@ hooks.
   `%LOCALAPPDATA%\Programs\Tangent\tangent.exe` plus the per-user
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry on Windows.
   **Uninstall** removes the startup entry and the installed copy. Install and
-  uninstall report their result with a brief tray-icon change (about 2 seconds)
-  instead of a popup dialog; old copies in the Windows install directory are
-  cleaned up best-effort.
+  uninstall report their result with a brief tray-icon change (3 seconds, same
+  as the distraction flash) instead of a popup dialog; old copies in the
+  Windows install directory are cleaned up best-effort.
 - The tray icon shows the current state, using the same colors as the HTML
   report and a consistent white glyph:
 

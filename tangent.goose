@@ -101,7 +101,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
                 let _ = platform::set_tray_state(platform::TRAY_INTERRUPTED);
                 flash_state = platform::TRAY_INTERRUPTED;
             }
-            flash_until = ts + platform::TRAY_NOTICE_SECONDS;
+            flash_until = ts + platform::TRAY_FLASH_SECONDS;
         } else if ev == platform::EV_UNINSTALL {
             if platform::it_platform_uninstall_autostart() == 0 {
                 let _ = platform::set_tray_state(platform::TRAY_DISTRACTION);
@@ -110,7 +110,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
                 let _ = platform::set_tray_state(platform::TRAY_INTERRUPTED);
                 flash_state = platform::TRAY_INTERRUPTED;
             }
-            flash_until = ts + platform::TRAY_NOTICE_SECONDS;
+            flash_until = ts + platform::TRAY_FLASH_SECONDS;
         } else if ev == platform::EV_LOCK {
             let _ = app::emit(t, data_path, model::Kind.Lock, model::Source.Lock, ts);
         } else if ev == platform::EV_UNLOCK {
