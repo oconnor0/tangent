@@ -42,6 +42,14 @@ fn check_escape() {
     testutil::check(esc == "&lt;a&amp;b&gt;&quot;&#39;", "html_escape escapes markup characters");
 }
 
+fn check_summary_path() {
+    let p = summary::summary_path("/home/u/.local/share/interruptions/events.jsonl");
+    testutil::check(p == "/home/u/.local/share/interruptions/summary.html",
+                    "summary_path is sibling summary.html");
+    let p2 = summary::summary_path("events.jsonl");
+    testutil::check(p2 == "summary.html", "summary_path without a directory");
+}
+
 fn check_main_day_html() {
     let day0: i64 = 1767225600; // 2026-01-01 00:00:00 UTC
     let base = testutil::temp_path("summary-main");
@@ -176,6 +184,7 @@ fn check_crash_recovery() {
 
 fn main() {
     check_escape();
+    check_summary_path();
     check_main_day_html();
     check_day_split();
     check_empty_log();

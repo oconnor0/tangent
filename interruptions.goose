@@ -94,6 +94,16 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
         } else if ev == platform::EV_TRAY {
             let text = app::status_text(t, data_path, ts, true);
             platform::it_platform_show_status(text);
+        } else if ev == platform::EV_SHOW_HTML {
+            let html_path, ok = summary::generate_live_file(data_path, ts);
+            if ok {
+                if platform::it_platform_open_file(html_path) == 0 {
+                    let msg = str("HTML summary written to ", html_path);
+                    platform::it_platform_show_status(msg);
+                }
+            } else {
+                platform::it_platform_show_status("Could not generate HTML summary");
+            }
         } else if ev == platform::EV_QUIT {
             break;
         } else if ev == platform::EV_SHUTDOWN || ev == platform::EV_LOGOFF {

@@ -57,7 +57,8 @@ enum {
     IT_EV_UNLOCK = 7,
     IT_EV_SHUTDOWN = 8,
     IT_EV_LOGOFF = 9,
-    IT_EV_QUIT = 10
+    IT_EV_QUIT = 10,
+    IT_EV_SHOW_HTML = 11
 };
 
 /* Capability bits returned by it_platform_init. */
@@ -310,6 +311,7 @@ static GC g_tray_gc = NULL;
 static Atom g_tray_sel_atom = 0;
 static Window g_tray_manager = 0;
 static bool g_tray_docked = false;
+static bool g_tray_mapped = false;
 static time_t g_last_tray_request = 0;
 static KeyCode g_keycodes[4] = {0, 0, 0, 0};
 static char g_logind_session[128] = "";
@@ -329,15 +331,30 @@ static unsigned long x11_alloc_color(Display *dpy, const char *name, unsigned lo
 static void x11_draw_tray(void) {
     if (!g_dpy || !g_tray_window || !g_tray_gc) return;
     int screen = DefaultScreen(g_dpy);
+    XWindowAttributes wa;
+    if (!XGetWindowAttributes(g_dpy, g_tray_window, &wa)) return;
+    int w = wa.width;
+    int h = wa.height;
+    if (w < 4) w = 22;
+    if (h < 4) h = 22;
     unsigned long bg = x11_alloc_color(g_dpy, "#ef6c00", WhitePixel(g_dpy, screen));
     unsigned long fg = BlackPixel(g_dpy, screen);
     XSetForeground(g_dpy, g_tray_gc, bg);
-    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, 22, 22);
+    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, (unsigned)w, (unsigned)h);
     XSetForeground(g_dpy, g_tray_gc, fg);
-    XDrawRectangle(g_dpy, g_tray_window, g_tray_gc, 1, 1, 20, 20);
-    /* pause bars */
-    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 6, 5, 3, 12);
-    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 13, 5, 3, 12);
+    XDrawRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, (unsigned)(w - 1), (unsigned)(h - 1));
+    /* pause bars, centered and scaled to the tray slot */
+    int bar_w = w / 5;
+    if (bar_w < 2) bar_w = 2;
+    int gap = bar_w;
+    int total = bar_w * 2 + gap;
+    int x0 = (w - total) / 2;
+    int y0 = h / 5;
+    int bar_h = h - y0 * 2;
+    if (bar_h < 4) bar_h = h;
+    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, x0, y0, (unsigned)bar_w, (unsigned)bar_h);
+    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, x0 + bar_w + gap, y0,
+                    (unsigned)bar_w, (unsigned)bar_h);
     XFlush(g_dpy);
 }
 
@@ -355,7 +372,6 @@ static void x11_send_dock_request(Display *dpy, Window win, Window manager) {
     ev.xclient.data.l[1] = 0;
     ev.xclient.data.l[2] = (long)win;
     XSendEvent(dpy, manager, False, NoEventMask, &ev);
-    XMapWindow(dpy, win);
     XFlush(dpy);
     g_last_tray_request = time(NULL);
     g_tray_docked = false;
@@ -368,17 +384,18 @@ static Window x11_create_tray(Display *dpy) {
     Atom sel = XInternAtom(dpy, sel_name, False);
     if (sel == None) return 0;
 
-    /* override_redirect keeps the window manager from framing the icon
-       before the tray manager can reparent it into its socket. */
+    /* The tray manager reparents this window into its socket. Keep it
+       unmapped until then so the window manager never adopts it as a
+       top-level window (which used to race with docking). */
     XSetWindowAttributes attrs;
     memset(&attrs, 0, sizeof(attrs));
-    attrs.override_redirect = True;
+    attrs.override_redirect = False;
     attrs.background_pixel = BlackPixel(dpy, screen);
     attrs.border_pixel = BlackPixel(dpy, screen);
     attrs.event_mask = ButtonPressMask | ExposureMask | StructureNotifyMask;
     Window win = XCreateWindow(dpy, RootWindow(dpy, screen), -100, -100, 22, 22, 0,
                                 CopyFromParent, InputOutput, CopyFromParent,
-                                CWOverrideRedirect | CWBackPixel | CWBorderPixel | CWEventMask,
+                                CWBackPixel | CWBorderPixel | CWEventMask,
                                 &attrs);
     if (!win) return 0;
     XSizeHints hints;
@@ -574,6 +591,156 @@ int32_t it_platform_set_tooltip(it_bytes text) {
     return 1;
 }
 
+int32_t it_platform_open_file(it_bytes path) {
+    char buf[4096];
+    int64_t n = path.len;
+    if (n < 0) n = 0;
+    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
+    if (n > 0) memcpy(buf, path.data, (size_t)n);
+    buf[n] = 0;
+    if (g_headless) {
+        printf("%s\n", buf);
+        fflush(stdout);
+        return 0;
+    }
+    if (!have_program("xdg-open")) {
+        fprintf(stderr, "interruptions: xdg-open not found; open %s\n", buf);
+        return 0;
+    }
+    char *argv[] = {"xdg-open", buf, NULL};
+    spawn_program("xdg-open", argv);
+    return 1;
+}
+
+static const char *const X11_MENU_LABELS[3] = {"Status", "Show HTML", "Quit"};
+#define X11_MENU_W 180
+#define X11_MENU_ITEM_H 28
+#define X11_MENU_PAD 4
+
+static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int hover,
+                           XFontStruct *font, unsigned long hover_px) {
+    int screen = DefaultScreen(dpy);
+    XSetForeground(dpy, gc, WhitePixel(dpy, screen));
+    XFillRectangle(dpy, menu, gc, 0, 0, (unsigned)w, (unsigned)h);
+    for (int i = 0; i < 3; i++) {
+        int iy = X11_MENU_PAD + i * X11_MENU_ITEM_H;
+        if (i == hover) {
+            XSetForeground(dpy, gc, hover_px);
+            XFillRectangle(dpy, menu, gc, 1, iy, (unsigned)(w - 2), X11_MENU_ITEM_H);
+        }
+        XSetForeground(dpy, gc, BlackPixel(dpy, screen));
+        if (font) {
+            XDrawString(dpy, menu, gc, 10, iy + 19,
+                         X11_MENU_LABELS[i], (int)strlen(X11_MENU_LABELS[i]));
+        }
+    }
+    XSetForeground(dpy, gc, BlackPixel(dpy, screen));
+    XDrawLine(dpy, menu, gc, 4, X11_MENU_PAD + 2 * X11_MENU_ITEM_H,
+               w - 4, X11_MENU_PAD + 2 * X11_MENU_ITEM_H);
+    XFlush(dpy);
+}
+
+/* Pop up the tray context menu and return an event code, or 0 if dismissed. */
+static int x11_run_menu(Display *dpy) {
+    int screen = DefaultScreen(dpy);
+    Window root = RootWindow(dpy, screen);
+    Window root_ret, child_ret;
+    int root_x = 0, root_y = 0, win_x = 0, win_y = 0;
+    unsigned int mask = 0;
+    XQueryPointer(dpy, root, &root_ret, &child_ret, &root_x, &root_y,
+                   &win_x, &win_y, &mask);
+
+    int menu_w = X11_MENU_W;
+    int menu_h = X11_MENU_PAD * 2 + X11_MENU_ITEM_H * 3;
+    int screen_w = DisplayWidth(dpy, screen);
+    int screen_h = DisplayHeight(dpy, screen);
+    int mx = root_x + 2;
+    int my = root_y + 2;
+    if (mx + menu_w > screen_w) mx = screen_w - menu_w;
+    if (my + menu_h > screen_h) my = screen_h - menu_h;
+    if (mx < 0) mx = 0;
+    if (my < 0) my = 0;
+
+    XSetWindowAttributes attrs;
+    memset(&attrs, 0, sizeof(attrs));
+    attrs.override_redirect = True;
+    attrs.background_pixel = WhitePixel(dpy, screen);
+    attrs.border_pixel = BlackPixel(dpy, screen);
+    attrs.event_mask = ExposureMask | ButtonPressMask | ButtonReleaseMask |
+                        PointerMotionMask | LeaveWindowMask | StructureNotifyMask;
+    Window menu = XCreateWindow(dpy, root, mx, my, (unsigned)menu_w, (unsigned)menu_h, 1,
+                                 CopyFromParent, InputOutput, CopyFromParent,
+                                 CWOverrideRedirect | CWBackPixel | CWBorderPixel | CWEventMask,
+                                 &attrs);
+    if (!menu) return 0;
+    XStoreName(dpy, menu, "Interruptions Menu");
+    GC gc = XCreateGC(dpy, menu, 0, NULL);
+    XFontStruct *font = XLoadQueryFont(dpy, "fixed");
+    if (font) XSetFont(dpy, gc, font->fid);
+    unsigned long hover_px = x11_alloc_color(dpy, "#dbe7f3", WhitePixel(dpy, screen));
+
+    (void)XGrabPointer(dpy, menu, False,
+                        ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+                        GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
+    XMapRaised(dpy, menu);
+    XFlush(dpy);
+
+    int result = 0;
+    int hover = -1;
+    bool done = false;
+    while (!done) {
+        XEvent ev;
+        XNextEvent(dpy, &ev);
+        if (ev.type == Expose && ev.xexpose.window == menu) {
+            x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px);
+        } else if (ev.type == MotionNotify) {
+            int ix = ev.xmotion.x_root - mx;
+            int iy = ev.xmotion.y_root - my;
+            int idx = -1;
+            if (ix >= 0 && ix < menu_w && iy >= X11_MENU_PAD &&
+                iy < X11_MENU_PAD + 3 * X11_MENU_ITEM_H) {
+                idx = (iy - X11_MENU_PAD) / X11_MENU_ITEM_H;
+            }
+            if (idx != hover) {
+                hover = idx;
+                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px);
+            }
+        } else if (ev.type == LeaveNotify) {
+            if (hover != -1) {
+                hover = -1;
+                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px);
+            }
+        } else if (ev.type == ButtonPress) {
+            if (ev.xbutton.button == Button1) {
+                int ix = ev.xbutton.x_root - mx;
+                int iy = ev.xbutton.y_root - my;
+                if (ix >= 0 && ix < menu_w && iy >= X11_MENU_PAD &&
+                    iy < X11_MENU_PAD + 3 * X11_MENU_ITEM_H) {
+                    int idx = (iy - X11_MENU_PAD) / X11_MENU_ITEM_H;
+                    if (idx == 0) result = IT_EV_TRAY;
+                    else if (idx == 1) result = IT_EV_SHOW_HTML;
+                    else if (idx == 2) result = IT_EV_QUIT;
+                }
+            }
+            done = true;
+        } else if (ev.type == KeyPress) {
+            for (int k = 0; k < 4; k++) {
+                if (ev.xkey.keycode == g_keycodes[k]) {
+                    static const int map[4] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
+                                                IT_EV_PAUSE, IT_EV_RESUME};
+                    push_event(map[k]);
+                }
+            }
+        }
+    }
+    XUngrabPointer(dpy, CurrentTime);
+    if (font) XFreeFont(dpy, font);
+    XFreeGC(dpy, gc);
+    XDestroyWindow(dpy, menu);
+    XFlush(dpy);
+    return result;
+}
+
 static int x11_poll_events(void) {
     if (!g_dpy) return pop_event();
     while (XPending(g_dpy) > 0) {
@@ -588,8 +755,12 @@ static int x11_poll_events(void) {
                 }
             }
         } else if (ev.type == ButtonPress && ev.xbutton.window == g_tray_window) {
-            if (ev.xbutton.button == Button1) push_event(IT_EV_TRAY);
-            else if (ev.xbutton.button == Button3) push_event(IT_EV_QUIT);
+            if (ev.xbutton.button == Button1) {
+                push_event(IT_EV_TRAY);
+            } else if (ev.xbutton.button == Button3) {
+                int sel = x11_run_menu(g_dpy);
+                if (sel != 0) push_event(sel);
+            }
         } else if (ev.type == Expose && ev.xexpose.window == g_tray_window) {
             x11_draw_tray();
         } else if (ev.type == ReparentNotify && ev.xreparent.window == g_tray_window) {
@@ -598,6 +769,11 @@ static int x11_poll_events(void) {
                 g_tray_docked = false;
             } else {
                 g_tray_docked = true;
+                if (!g_tray_mapped) {
+                    XMapWindow(g_dpy, g_tray_window);
+                    g_tray_mapped = true;
+                }
+                x11_draw_tray();
             }
             if (g_tray_docked && !was_docked) {
                 fprintf(stderr, "interruptions: tray icon docked\n");
@@ -735,7 +911,24 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) {
             push_event(IT_EV_TRAY);
         } else if (lParam == WM_RBUTTONUP) {
-            push_event(IT_EV_QUIT);
+            HMENU menu = CreatePopupMenu();
+            if (menu) {
+                AppendMenuW(menu, MF_STRING, 101, L"Status");
+                AppendMenuW(menu, MF_STRING, 102, L"Show HTML");
+                AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+                AppendMenuW(menu, MF_STRING, 103, L"Quit");
+                POINT pt;
+                GetCursorPos(&pt);
+                SetForegroundWindow(hwnd);
+                int cmd = TrackPopupMenu(menu,
+                                          TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+                                          pt.x, pt.y, 0, hwnd, NULL);
+                PostMessageW(hwnd, WM_NULL, 0, 0);
+                DestroyMenu(menu);
+                if (cmd == 101) push_event(IT_EV_TRAY);
+                else if (cmd == 102) push_event(IT_EV_SHOW_HTML);
+                else if (cmd == 103) push_event(IT_EV_QUIT);
+            }
         }
         return 0;
     case WM_WTSSESSION_CHANGE:
@@ -863,6 +1056,24 @@ int32_t it_platform_set_tooltip(it_bytes text) {
     MultiByteToWideChar(CP_UTF8, 0, buf, -1, nid.szTip, (int)(sizeof(nid.szTip) / sizeof(wchar_t)));
     Shell_NotifyIconW(NIM_MODIFY, &nid);
     return 1;
+}
+
+int32_t it_platform_open_file(it_bytes path) {
+    char buf[4096];
+    int64_t n = path.len;
+    if (n < 0) n = 0;
+    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
+    if (n > 0) memcpy(buf, path.data, (size_t)n);
+    buf[n] = 0;
+    if (g_headless) {
+        printf("%s\n", buf);
+        fflush(stdout);
+        return 0;
+    }
+    wchar_t wpath[4096];
+    if (MultiByteToWideChar(CP_UTF8, 0, buf, -1, wpath, 4096) <= 0) return 0;
+    HINSTANCE r = ShellExecuteW(NULL, L"open", wpath, NULL, NULL, SW_SHOWNORMAL);
+    return ((INT_PTR)r > 32) ? 1 : 0;
 }
 
 static void win_shutdown(void) {

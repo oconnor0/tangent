@@ -3,6 +3,7 @@
 namespace summary;
 
 import std;
+import path;
 import platform;
 import model;
 
@@ -214,10 +215,19 @@ fn aggregate(days: DaySummary[>..]&, segments: Segment[>..]&, markers: Marker[>.
     sort(days) { a, b => a.day_start < b.day_start };
 }
 
-fn read_text(path: const u8[:]) -> u8[>..] {
+fn read_text(path_in: const u8[:]) -> u8[>..] {
     var out: u8[>..] = [];
-    if !file_exists(path) { return out; }
-    if !read_file(path, out) { out.clear(); }
+    if !file_exists(path_in) { return out; }
+    if !read_file(path_in, out) { out.clear(); }
+    return out;
+}
+
+// The HTML summary lives beside the event log as summary.html.
+fn summary_path(data_path: const u8[:]) -> u8[>..] {
+    let dir, name = path::split(data_path);
+    let _ = name;
+    var out: u8[>..] = [];
+    path::join(out, dir, "summary.html");
     return out;
 }
 
@@ -676,4 +686,11 @@ fn generate_file(data_path: const u8[:], out_path: const u8[:], date_filter: con
     render_html(html, shown, segments, markers, data_path, now, date_filter);
     platform::it_platform_ensure_parent_dir(out_path);
     return write_file_atomic(out_path, html);
+}
+
+// Generate the live HTML report beside the data file. Returns its path.
+fn generate_live_file(data_path: const u8[:], now: i64) -> u8[>..], bool {
+    let html_path = summary_path(data_path);
+    let ok = generate_file(data_path, html_path, "", now, true);
+    return html_path, ok;
 }

@@ -66,6 +66,7 @@ fn check_headless_lifecycle() {
     platform::it_platform_inject_event(platform::EV_TRAY);
     platform::it_platform_inject_event(platform::EV_LOCK);
     platform::it_platform_inject_event(platform::EV_UNLOCK);
+    platform::it_platform_inject_event(platform::EV_SHOW_HTML);
     platform::it_platform_inject_event(platform::EV_QUIT);
     testutil::check(platform::it_platform_poll() == platform::EV_DISTRACTION, "poll distraction");
     testutil::check(platform::it_platform_poll() == platform::EV_INTERRUPTION, "poll interruption");
@@ -74,6 +75,7 @@ fn check_headless_lifecycle() {
     testutil::check(platform::it_platform_poll() == platform::EV_TRAY, "poll tray");
     testutil::check(platform::it_platform_poll() == platform::EV_LOCK, "poll lock");
     testutil::check(platform::it_platform_poll() == platform::EV_UNLOCK, "poll unlock");
+    testutil::check(platform::it_platform_poll() == platform::EV_SHOW_HTML, "poll show html");
     testutil::check(platform::it_platform_poll() == platform::EV_QUIT, "poll quit");
     testutil::check(platform::it_platform_poll() == platform::EV_NONE, "queue drains");
 
@@ -81,6 +83,8 @@ fn check_headless_lifecycle() {
                     "headless show_status does not spawn a dialog");
     testutil::check(platform::it_platform_set_tooltip("tooltip") == 0,
                     "headless set_tooltip is a no-op");
+    testutil::check(platform::it_platform_open_file("/tmp/interruptions-show.html") == 0,
+                    "headless open_file does not spawn a browser");
     platform::it_platform_shutdown();
     testutil::check(platform::it_platform_poll() == platform::EV_NONE, "shutdown leaves poll empty");
 }

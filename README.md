@@ -19,7 +19,10 @@ hooks.
   - `Ctrl+Alt+I` — begin an interruption
   - `Ctrl+Alt+P` — begin a pause
   - `Ctrl+Alt+R` — resume work (ends the current interruption or pause)
-- Left click the tray icon for a status dialog; right click quits.
+- Left click the tray icon for a status dialog; right click opens a context menu
+  with **Status**, **Show HTML**, and **Quit**.
+- **Show HTML** generates `summary.html` beside the data file and opens it in
+  the default browser (`xdg-open` on Linux, `ShellExecuteW` on Windows).
 - Auto pause when the screen is locked, auto resume when it is unlocked:
   - Linux: polls systemd-logind's session `LockedHint` through `loginctl`.
   - Windows: `WTSRegisterSessionNotification` (`WTS_SESSION_LOCK` /
@@ -152,6 +155,7 @@ The test suite runs with `INTERRUPTIONS_HEADLESS=1` and `TZ=UTC` and covers:
   default data path and parent-directory creation.
 - Summary aggregation, day splitting across midnight, date filtering, HTML
   content (tables, SVG graph, timeline, details), empty logs and crash recovery.
+- `summary.html` path resolution beside the data file and live summary generation.
 - Application glue: emitted log lines, status counts, live status text, tray
   status text.
 - CLI parsing and errors.
@@ -168,10 +172,11 @@ zig cc -target x86_64-windows-gnu -Wall -Wextra -c native.c -I <goose.h include 
 The actual Windows tray/hotkey/session behavior was not run on Windows in the
 Linux environment where this was developed. On Linux the X11 tray icon was
 verified on a live X11 display (MATE notification area): the daemon reported
-`tray=true hotkeys=true screen_lock=true` and its window docked into the
-`notification-area-applet` at 27x22 with the drawn icon visible. Global hotkey
-presses, tray clicks and the `zenity` status dialog were not driven by the
-automated headless suite.
+`tray=true hotkeys=true screen_lock=true`, logged `tray icon docked`, docked at
+27x22 with the orange pause icon drawn, and a synthetic right click opened the
+180x92 context menu (`Status`, `Show HTML`, `Quit`); selecting `Quit` exited
+cleanly. Global hotkey presses and live `Status` / `Show HTML` menu actions were
+not driven by the automated headless suite.
 
 ## Known limitations
 

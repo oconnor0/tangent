@@ -16,6 +16,7 @@ let EV_UNLOCK = 7;
 let EV_SHUTDOWN = 8;
 let EV_LOGOFF = 9;
 let EV_QUIT = 10;
+let EV_SHOW_HTML = 11;
 
 let CAP_TRAY = 1;
 let CAP_HOTKEYS = 2;
@@ -35,6 +36,7 @@ extern fn it_platform_process_id() -> i64 = "it_platform_process_id";
 extern fn it_platform_process_alive(pid: i64) -> bool = "it_platform_process_alive";
 extern fn it_platform_platform_name(out: u8[>..]&) -> bool = "it_platform_platform_name";
 extern fn it_platform_inject_event(ev: i32) = "it_platform_inject_event";
+extern fn it_platform_open_file(path: const u8[:]) -> i32 = "it_platform_open_file";
 
 fn local_date(ts: i64) -> u8[>..] {
     var out: u8[>..] = [];

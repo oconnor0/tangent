@@ -88,6 +88,28 @@ fn check_full_sequence() {
     cleanup(path);
 }
 
+fn check_generate_live_html() {
+    let day0: i64 = 1767225600;
+    let dir = testutil::temp_path("app-html-dir");
+    let path = with_suffix(dir, "/events.jsonl");
+    cleanup(path);
+    var t = model::new_tracker();
+    let _ = app::emit(t, path, model::Kind.Start, model::Source.Cli, day0 + 100);
+    let now = day0 + 3700;
+    let html_path, ok = summary::generate_live_file(path, now);
+    testutil::check(ok, "generate_live_file succeeds");
+    testutil::check(html_path == with_suffix(dir, "/summary.html"),
+                    "summary lives beside the data file as summary.html");
+    testutil::check(file_exists(html_path), "summary.html exists on disk");
+    var html: u8[>..] = [];
+    testutil::check(read_file(html_path, html), "summary.html readable");
+    testutil::check(find(html, "Interruptions Summary") >= 0, "summary html has heading");
+    testutil::check(find(html, "1h 00m 00s") >= 0, "summary html has extended work time");
+    cleanup(path);
+    let _ = delete_file(html_path);
+    let _ = delete_dir(dir);
+}
+
 fn check_live_status_and_auto_lock() {
     let day0:     i64 = 1767225600;
     let start_ts: i64 = day0 + 100;
@@ -119,6 +141,7 @@ fn check_live_status_and_auto_lock() {
 
 fn main() {
     check_full_sequence();
+    check_generate_live_html();
     check_live_status_and_auto_lock();
     print("app_test: ok (", testutil::check_count, " checks)");
 }

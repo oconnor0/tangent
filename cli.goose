@@ -142,7 +142,8 @@ fn usage_text(out: u8[>..]&) {
     out.append("  Ctrl+Alt+P  begin a pause\n");
     out.append("  Ctrl+Alt+R  resume work\n");
     out.append("\n");
-    out.append("Tray icon: left click shows status, right click quits.\n");
+    out.append("Tray icon: left click shows status; right click opens the menu\n");
+    out.append("  (Status, Show HTML, Quit).\n");
     out.append("Default data file: $XDG_DATA_HOME/interruptions/events.jsonl on Linux,\n");
     out.append("  %LOCALAPPDATA%\\interruptions\\events.jsonl on Windows (or $INTERRUPTIONS_DATA).\n");
 }
