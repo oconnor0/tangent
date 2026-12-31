@@ -32,6 +32,9 @@ hooks.
   `Super+Shift+R` begins work. Resuming from idle writes a `start` event with
   source `hotkey`; `Q` still flashes the distraction diamond and returns to
   idle.
+- `tangent help` and the summary HTML meta line show the build version:
+  `<tag> (<short commit>)` on a tagged commit, otherwise `<short commit>`.
+  `sh build.sh` / `build.ps1` derive it from git; direct `goose run` uses `dev`.
 - Left click the tray icon for a status dialog; right click opens a context menu
   whose header shows the current state (`Working`, `Paused`, `Interrupted`,
   `Idle`, `Distracted`) on the left and its elapsed duration on the right, then
@@ -57,6 +60,7 @@ hooks.
   X11 and Windows renderers draw the same geometry. In the
   27x22 X11 tray slot, the play triangle, stop square and pause bars are all
   16 px tall; the stop square is 16x16 and the pause bars are two 5x16 bars.
+  The idle dash is 12x5 in the 27x22 slot and 17x7 at 32x32.
 - **Show HTML** generates `summary.html` beside the data file and opens it in
   the default browser (`xdg-open` on Linux, `ShellExecuteW` on Windows).
 - Auto pause when the screen is locked, auto resume when it is unlocked:

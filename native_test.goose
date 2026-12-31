@@ -176,6 +176,17 @@ fn check_shape_geometry() {
         }
     }
     testutil::check_eq_i64(pause_count, 160, "pause bars are two 5x16 bars");
+    var idle_count: i64 = 0;
+    for y in 22 {
+        for x in 27 {
+            if platform::shape_pixel(platform::TRAY_IDLE, x, y, 27, 22) {
+                idle_count += 1;
+            }
+        }
+    }
+    testutil::check_eq_i64(idle_count, 60, "idle dash is 12x5 on X11");
+    testutil::check_eq_i64(shape_height(platform::TRAY_IDLE, 32, 32), 7,
+                            "idle dash is 7 px tall on Windows");
 }
 
 fn main() {

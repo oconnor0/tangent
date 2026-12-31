@@ -205,10 +205,10 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         return adx <= ed;
     }
     // idle dash
-    var dw = s * 52 / 100;
-    if dw < 3 { dw = 3; }
-    var dh = (s * 18 + 50) / 100;
-    if dh < 2 { dh = 2; }
+    var dw = s * 52 / 100 + 1;
+    if dw < 4 { dw = 4; }
+    var dh = (s * 18 + 50) / 100 + 1;
+    if dh < 3 { dh = 3; }
     let x0 = (w - dw) / 2;
     let y0 = (h - dh) / 2;
     return x >= x0 && x < x0 + dw && y >= y0 && y < y0 + dh;
