@@ -44,7 +44,7 @@ let SHAPE_DASH = 0;
 let SHAPE_PLAY = 1;
 let SHAPE_BARS = 2;
 let SHAPE_STOP = 3;
-let SHAPE_DIAMOND = 4;
+let SHAPE_ELLIPSIS = 4;
 let SHAPE_EJECT_DOWN = 5;
 let SHAPE_EJECT_UP = 6;
 let SHAPE_BANG = 7;
@@ -156,7 +156,7 @@ fn shape_for_state(state: i32) -> i32 {
     if state == TRAY_WORKING { return SHAPE_PLAY; }
     if state == TRAY_INTERRUPTED { return SHAPE_STOP; }
     if state == TRAY_PAUSED { return SHAPE_BARS; }
-    if state == TRAY_DISTRACTION { return SHAPE_DIAMOND; }
+    if state == TRAY_DISTRACTION { return SHAPE_ELLIPSIS; }
     if state == TRAY_NOTICE_INSTALL { return SHAPE_EJECT_DOWN; }
     if state == TRAY_NOTICE_UNINSTALL { return SHAPE_EJECT_UP; }
     if state == TRAY_NOTICE_ERROR { return SHAPE_BANG; }
@@ -214,13 +214,19 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         if x >= x0 + bar_w + gap && x < x0 + 2 * bar_w + gap { return true; }
         return false;
     }
-    if shape == SHAPE_DIAMOND {
-        if y < gy0 || y > gy1 { return false; }
-        var ed = y - gy0;
-        if gy1 - y < ed { ed = gy1 - y; }
-        var adx = cx - x;
-        if x > cx { adx = x - cx; }
-        return adx <= ed;
+    if shape == SHAPE_ELLIPSIS {
+        var dot = s * 23 / 100;
+        if dot < 2 { dot = 2; }
+        var gap = s * 10 / 100;
+        if gap < 2 { gap = 2; }
+        let group_w = 3 * dot + 2 * gap;
+        let x0 = (w - group_w) / 2;
+        let y0 = gy0 + (glyph_h - dot) / 2;
+        if y < y0 || y >= y0 + dot { return false; }
+        if x >= x0 && x < x0 + dot { return true; }
+        if x >= x0 + dot + gap && x < x0 + 2 * dot + gap { return true; }
+        if x >= x0 + 2 * dot + 2 * gap && x < x0 + 3 * dot + 2 * gap { return true; }
+        return false;
     }
     if shape == SHAPE_EJECT_UP || shape == SHAPE_EJECT_DOWN {
         var bar_h = s * 23 / 100;

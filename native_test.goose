@@ -142,7 +142,6 @@ fn check_shape_geometry() {
         platform::TRAY_WORKING,
         platform::TRAY_INTERRUPTED,
         platform::TRAY_PAUSED,
-        platform::TRAY_DISTRACTION,
     ];
     for st in states {
         testutil::check_eq_i64(shape_height(st, 27, 22), 16, "X11 symbol height is 16 of 22");
@@ -155,6 +154,19 @@ fn check_shape_geometry() {
             }
         }
     }
+    testutil::check_eq_i64(shape_height(platform::TRAY_DISTRACTION, 27, 22), 5,
+                            "X11 ellipsis is 5 px tall");
+    testutil::check_eq_i64(shape_height(platform::TRAY_DISTRACTION, 32, 32), 7,
+                            "Windows ellipsis is 7 px tall");
+    var distraction_count: i64 = 0;
+    for y in 22 {
+        for x in 27 {
+            if platform::shape_pixel(platform::TRAY_DISTRACTION, x, y, 27, 22) {
+                distraction_count += 1;
+            }
+        }
+    }
+    testutil::check_eq_i64(distraction_count, 75, "ellipsis is three 5x5 square dots");
     for st in [platform::TRAY_PAUSED, platform::TRAY_DISTRACTION,
                 platform::TRAY_NOTICE_INSTALL, platform::TRAY_NOTICE_UNINSTALL,
                 platform::TRAY_NOTICE_ERROR] {

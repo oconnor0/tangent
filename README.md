@@ -31,7 +31,7 @@ hooks.
   to a `WH_KEYBOARD_LL` hook for that chord.
 - Starts in the idle state (blue-gray dash) and writes no work time until
   `Super+Shift+R` begins work. Resuming from idle writes a `start` event with
-  source `hotkey`; `Q` still flashes the distraction diamond and returns to
+  source `hotkey`; `Q` still flashes the distraction ellipsis and returns to
   idle. `Super+Shift+D` from any active state closes the current span and
   returns to idle.
 - `tangent help` and the summary HTML meta line show the build version:
@@ -65,7 +65,7 @@ hooks.
   | Working | green `#2e7d32` | play triangle |
   | Interrupted | orange `#c2410c` | stop square |
   | Paused | blue `#1565c0` | pause bars |
-  | Distraction | purple `#8e24aa` | diamond flash for 3 seconds, then back to the underlying state |
+  | Distraction | purple `#8e24aa` | ellipsis (three square dots) flash for 3 seconds, then back to the underlying state |
   | Idle | blue-gray `#546e7a` | dash |
   | Install notice | teal `#00695c` | flipped eject arrow (down triangle over bar) for 3 seconds |
   | Uninstall notice | slate `#455a64` | eject arrow (up triangle over bar) for 3 seconds |
@@ -248,11 +248,11 @@ verified on a live X11 display (MATE notification area): the daemon reported
 `tray=true hotkeys=true screen_lock=true`, logged `tray icon docked`, and
 docked at 27x22. Live screenshots of the tray slot confirmed the status icons:
 green `#2e7d32` with the white play triangle while working, purple `#8e24aa`
-with the white diamond flash on a synthetic `q` event returning to green after
+with the white ellipsis flash on a synthetic `q` event returning to green after
 about 3 seconds, orange `#c2410c` with the white stop square on `w`, blue
 `#1565c0` with the white pause bars on `e`, and green again on `r`. The pixel
 captures matched the shared mask geometry: 16 px symbol height, a 16x16 stop
-square, two 5x16 pause bars, and symmetric triangle/diamond glyphs. A synthetic
+square, two 5x16 pause bars, and symmetric triangle/ellipsis glyphs. A synthetic
 right click opened the tray context menu (`Status`, `Show HTML`, `Exit`);
 selecting `Exit` exited cleanly. The live `Status` / `Show HTML` menu actions
 and the Windows runtime were not driven by the automated headless suite.
