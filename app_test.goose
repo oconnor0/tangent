@@ -75,7 +75,9 @@ fn check_full_sequence() {
     testutil::check(st.running, "emit keeps status running true");
 
     let text = app::status_text(t, path, t0 + 110, false);
+    testutil::check(find(text, "Version: ") >= 0, "status shows version");
     testutil::check(find(text, "State: idle") >= 0, "status shows idle");
+    testutil::check(find(text, "Idle: 00s") >= 0, "status shows today idle time");
     testutil::check(find(text, "Work: 50s") >= 0, "status work 50s");
     testutil::check(find(text, "Interruptions: 10s") >= 0, "status interruption 10s");
     testutil::check(find(text, "Pauses: 50s") >= 0, "status pause 50s");

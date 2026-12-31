@@ -52,6 +52,9 @@ fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
                extend_today: bool) -> u8[>..] {
     var out: u8[>..] = [];
     out.append("Tangent\n");
+    out.append("Version: ");
+    out.append(platform::version());
+    out.push('\n');
     out.append("State: ");
     out.append(model::phase_name(t.phase));
     if t.phase != model::Phase.Idle {
@@ -81,6 +84,9 @@ fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
     out.push('\n');
     out.append("  Distractions: ");
     format_int(out, today.distractions);
+    out.push('\n');
+    out.append("  Idle: ");
+    summary::format_duration(out, today.idle);
     out.push('\n');
     out.append("Session: ");
     format_int(out, t.pauses);
