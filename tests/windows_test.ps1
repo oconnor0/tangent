@@ -7,6 +7,12 @@ function Fail([string]$message) {
     exit 1
 }
 
+function ErrorText($lines) {
+    $hits = $lines | Where-Object { $_ -match '(?i)error|fatal|cannot|failed' }
+    if (-not $hits) { $hits = $lines | Select-Object -Last 6 }
+    return ($hits -join ' | ')
+}
+
 Push-Location $root
 try {
     $tmp = Join-Path $env:RUNNER_TEMP "tangent-ci"
@@ -23,16 +29,14 @@ try {
         $out | Write-Host
         $out | Out-File -FilePath $log -Append -Encoding utf8
         if ($rc -ne 0) {
-            $joined = (($out | Out-String) -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A')
-            Fail "goose build $name failed with exit code $rc: $joined"
+            Fail "goose build $name failed with exit code $rc: $(ErrorText $out)"
         }
         $out = & $exe 2>&1
         $rc = $LASTEXITCODE
         $out | Write-Host
         $out | Out-File -FilePath $log -Append -Encoding utf8
         if ($rc -ne 0) {
-            $out | ForEach-Object { Write-Host "::error::$_" }
-            Fail "$name failed with exit code $rc"
+            Fail "$name failed with exit code $rc: $(ErrorText $out)"
         }
     }
 
