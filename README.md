@@ -198,10 +198,10 @@ The generated HTML has:
   share, distraction count, and idle time.
 - A **Daily Stats** table per day: work stretches, longest work stretch,
   average work stretch, longest pause, longest interruption, and longest idle.
-- A stacked bar chart comparing work, pause and interruption time per day
-  (most productive/intentional to least), with five narrow value columns
-  (Work / Pause / Int / Dist / Idle) per day. Idle is shown separately and is
-  not part of tracked total or work share.
+- A stacked bar chart comparing work, pause, interruption and idle time per
+  day (most productive/intentional to least), with five narrow value columns
+  (Work / Pause / Int / Dist / Idle) per day. Idle is the gray segment at the
+  end of each bar and is not part of tracked total or work share.
 - Per-day detail, newest day first: a 24-hour timeline (with gray idle spans
   and purple distraction markers) and a table of each work/interruption/pause
   span, idle span, and distraction row (duration `instant`) sorted into the

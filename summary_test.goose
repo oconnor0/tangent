@@ -257,6 +257,7 @@ fn check_idle_transition() {
     has_text(html, "idle</span></h3>", "idle in day summary header");
     has_text(html, "<span class='dot idle'></span>Idle", "idle row in detail table");
     has_text(html, "fill='#546e7a'", "idle gray in timeline");
+    has_text(html, "height='20' fill='#546e7a'><title>Idle ", "idle bar at end of daily chart");
     has_text(html, "1m 50s", "open idle span extended to now");
     let _ = delete_file(path);
     let _ = delete_file(html_path);

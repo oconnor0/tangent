@@ -545,7 +545,7 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
     if height < 46 { height = 46; }
     var max_total: i64 = 0;
     for d in days {
-        let t = d.work + d.interruption + d.pause;
+        let t = d.work + d.pause + d.interruption + d.idle;
         if t > max_total { max_total = t; }
     }
     out.append("<svg viewBox='0 0 1200 ");
@@ -561,9 +561,11 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
         var work_px = if max_total > 0 { d.work * chart_w / max_total } else { 0 };
         var int_px = if max_total > 0 { d.interruption * chart_w / max_total } else { 0 };
         var pause_px = if max_total > 0 { d.pause * chart_w / max_total } else { 0 };
+        var idle_px = if max_total > 0 { d.idle * chart_w / max_total } else { 0 };
         if d.work > 0 && work_px < 1 { work_px = 1; }
         if d.interruption > 0 && int_px < 1 { int_px = 1; }
         if d.pause > 0 && pause_px < 1 { pause_px = 1; }
+        if d.idle > 0 && idle_px < 1 { idle_px = 1; }
         out.append("<text x='0' y='");
         format(out, y + 15);
         out.append("'>");
@@ -612,6 +614,18 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
             format_duration(out, d.interruption);
             out.append("</title></rect>");
             x += int_px;
+        }
+        if idle_px > 0 {
+            out.append("<rect x='");
+            format(out, x);
+            out.append("' y='");
+            format(out, y);
+            out.append("' width='");
+            format(out, idle_px);
+            out.append("' height='20' fill='#546e7a'><title>Idle ");
+            format_duration(out, d.idle);
+            out.append("</title></rect>");
+            x += idle_px;
         }
         out.append("<text x='880' y='");
         format(out, y + 15);
