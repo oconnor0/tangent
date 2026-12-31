@@ -91,6 +91,18 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
             let _ = app::emit(t, data_path, model::Kind.Resume, model::Source.Hotkey, ts);
         } else if ev == platform::EV_IDLE {
             let _ = app::emit(t, data_path, model::Kind.Idle, model::Source.Hotkey, ts);
+        } else if ev == platform::EV_INSTALL {
+            if platform::it_platform_install_autostart() == 0 {
+                platform::it_platform_show_status("Installed Tangent to start at login.");
+            } else {
+                platform::it_platform_show_status("Could not install Tangent to start at login.");
+            }
+        } else if ev == platform::EV_UNINSTALL {
+            if platform::it_platform_uninstall_autostart() == 0 {
+                platform::it_platform_show_status("Removed Tangent from startup.");
+            } else {
+                platform::it_platform_show_status("Could not remove Tangent from startup.");
+            }
         } else if ev == platform::EV_LOCK {
             let _ = app::emit(t, data_path, model::Kind.Lock, model::Source.Lock, ts);
         } else if ev == platform::EV_UNLOCK {

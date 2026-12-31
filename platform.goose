@@ -22,6 +22,8 @@ let EV_QUIT = 10;
 let EV_SHOW_HTML = 11;
 let EV_TRAY_RESIZE = 12;
 let EV_IDLE = 13;
+let EV_INSTALL = 14;
+let EV_UNINSTALL = 15;
 
 let CAP_TRAY = 1;
 let CAP_HOTKEYS = 2;
@@ -60,6 +62,8 @@ extern fn it_platform_tray_size(w: i32&, h: i32&) = "it_platform_tray_size";
 extern fn it_platform_set_tray_mask(state: i32, w: i32, h: i32,
                                      mask: const u8[:]) -> i32 = "it_platform_set_tray_mask";
 extern fn it_platform_set_menu_status(state: const u8[:], since: i64) = "it_platform_set_menu_status";
+extern fn it_platform_install_autostart() -> i32 = "it_platform_install_autostart";
+extern fn it_platform_uninstall_autostart() -> i32 = "it_platform_uninstall_autostart";
 
 fn local_date(ts: i64) -> u8[>..] {
     var out: u8[>..] = [];

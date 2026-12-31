@@ -146,7 +146,7 @@ fn usage_text(out: u8[>..]&, version: const u8[:]) {
     out.append("  Super+Shift+D  go idle (ends current work)\n");
     out.append("\n");
     out.append("Tray icon: left click shows status; right click opens the menu\n");
-    out.append("  (Distraction, Interruption, Pause, Resume, Idle, Status, Show HTML, Exit).\n");
+    out.append("  (Distraction, Interruption, Pause, Resume, Idle, Install/Uninstall, Status, Show HTML, Exit).\n");
     out.append("Default data file: $XDG_DATA_HOME/tangent/events.jsonl on Linux,\n");
     out.append("  %LOCALAPPDATA%\\tangent\\events.jsonl on Windows (or $TANGENT_DATA).\n");
 }

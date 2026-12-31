@@ -39,6 +39,7 @@
 #else
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -67,7 +68,9 @@ enum {
     IT_EV_QUIT = 10,
     IT_EV_SHOW_HTML = 11,
     IT_EV_TRAY_RESIZE = 12,
-    IT_EV_IDLE = 13
+    IT_EV_IDLE = 13,
+    IT_EV_INSTALL = 14,
+    IT_EV_UNINSTALL = 15
 };
 
 /* Capability bits returned by it_platform_init. */
@@ -103,6 +106,8 @@ static int g_tray_state = IT_TRAY_IDLE;
 static unsigned char g_tray_mask[IT_TRAY_MASK_MAX * IT_TRAY_MASK_MAX];
 static int g_tray_mask_w = 0;
 static int g_tray_mask_h = 0;
+/* 0: offer Install, 1: this executable is installed and autostart points here. */
+static int g_install_state = 0;
 
 #define IT_EVENT_QUEUE 64
 static int g_events[IT_EVENT_QUEUE];
@@ -655,10 +660,11 @@ enum {
     X11_MENU_PAUSE = 3,
     X11_MENU_RESUME = 4,
     X11_MENU_IDLE = 5,
-    X11_MENU_STATUS = 6,
-    X11_MENU_SHOW_HTML = 7,
-    X11_MENU_QUIT = 8,
-    X11_MENU_COUNT = 9
+    X11_MENU_INSTALL = 6,
+    X11_MENU_STATUS = 7,
+    X11_MENU_SHOW_HTML = 8,
+    X11_MENU_QUIT = 9,
+    X11_MENU_COUNT = 10
 };
 
 typedef struct {
@@ -673,10 +679,20 @@ static const X11MenuItem X11_MENU_ITEMS[X11_MENU_COUNT] = {
     {"Pause (&E)", "Super+Shift+E"},
     {"Resume (&R)", "Super+Shift+R"},
     {"Idle (&D)", "Super+Shift+D"},
+    {"", ""},
     {"&Status", ""},
     {"Show &HTML", ""},
     {"E&xit", ""}
 };
+
+static const char *x11_menu_label(int idx, const char *header) {
+    if (idx == X11_MENU_HEADER) return header;
+    if (idx == X11_MENU_INSTALL) {
+        return g_install_state ? "Uninstall (&I)" : "Install (&I)";
+    }
+    if (idx > 0 && idx < X11_MENU_COUNT) return X11_MENU_ITEMS[idx].label;
+    return "";
+}
 
 static void x11_draw_menu_text(Display *dpy, Window menu, GC gc, XFontStruct *font,
                                 int x, int baseline, const char *text) {
@@ -716,7 +732,7 @@ static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int ho
         }
         XSetForeground(dpy, gc, BlackPixel(dpy, screen));
         if (font) {
-            const char *label = i == X11_MENU_HEADER ? header_left : X11_MENU_ITEMS[i].label;
+            const char *label = x11_menu_label(i, header_left);
             x11_draw_menu_text(dpy, menu, gc, font, 10, iy + 19, label);
             const char *right = i == X11_MENU_HEADER ? header_right : X11_MENU_ITEMS[i].shortcut;
             if (right[0]) {
@@ -740,6 +756,7 @@ static int x11_menu_event(int idx) {
     if (idx == X11_MENU_PAUSE) return IT_EV_PAUSE;
     if (idx == X11_MENU_RESUME) return IT_EV_RESUME;
     if (idx == X11_MENU_IDLE) return IT_EV_IDLE;
+    if (idx == X11_MENU_INSTALL) return g_install_state ? IT_EV_UNINSTALL : IT_EV_INSTALL;
     if (idx == X11_MENU_STATUS) return IT_EV_TRAY;
     if (idx == X11_MENU_SHOW_HTML) return IT_EV_SHOW_HTML;
     if (idx == X11_MENU_QUIT) return IT_EV_QUIT;
@@ -962,9 +979,193 @@ static int x11_poll_events(void) {
     return pop_event();
 }
 
+/* --- Linux install / uninstall ------------------------------------------ */
+
+static bool linux_self_path(char *buf, size_t cap) {
+    ssize_t n = readlink("/proc/self/exe", buf, cap - 1);
+    if (n <= 0 || (size_t)n >= cap) return false;
+    buf[n] = 0;
+    const char *deleted = " (deleted)";
+    size_t dl = strlen(deleted);
+    if ((size_t)n > dl && strcmp(buf + n - dl, deleted) == 0) {
+        buf[n - dl] = 0;
+    }
+    return true;
+}
+
+static bool linux_autostart_paths(char *target, size_t target_cap,
+                                   char *desktop, size_t desktop_cap) {
+    const char *home = getenv("HOME");
+    if (!home || !*home) return false;
+    int n = snprintf(target, target_cap, "%s/.local/bin/tangent", home);
+    if (n <= 0 || (size_t)n >= target_cap) return false;
+    const char *config = getenv("XDG_CONFIG_HOME");
+    if (config && *config) {
+        n = snprintf(desktop, desktop_cap, "%s/autostart/tangent.desktop", config);
+    } else {
+        n = snprintf(desktop, desktop_cap, "%s/.config/autostart/tangent.desktop", home);
+    }
+    return n > 0 && (size_t)n < desktop_cap;
+}
+
+static bool linux_same_file(const char *a, const char *b) {
+    struct stat sa, sb;
+    if (stat(a, &sa) == 0 && stat(b, &sb) == 0) {
+        return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+    }
+    return strcmp(a, b) == 0;
+}
+
+static bool linux_desktop_points_to(const char *desktop, const char *target) {
+    FILE *f = fopen(desktop, "rb");
+    if (!f) return false;
+    char line[4096];
+    bool found = false;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "Exec=", 5) != 0) continue;
+        char *value = line + 5;
+        size_t len = strlen(value);
+        while (len > 0 && (value[len - 1] == '\n' || value[len - 1] == '\r')) {
+            value[--len] = 0;
+        }
+        if (len >= 2 && value[0] == '"' && value[len - 1] == '"') {
+            value[len - 1] = 0;
+            value++;
+        }
+        if (strcmp(value, target) == 0) found = true;
+    }
+    fclose(f);
+    return found;
+}
+
+static int linux_detect_install_state(void) {
+    char self[4096], target[4096], desktop[4096];
+    if (!linux_self_path(self, sizeof(self))) return 0;
+    if (!linux_autostart_paths(target, sizeof(target), desktop, sizeof(desktop))) return 0;
+    if (access(target, F_OK) != 0) return 0;
+    if (!linux_desktop_points_to(desktop, target)) return 0;
+    return linux_same_file(self, target) ? 1 : 0;
+}
+
+static void linux_make_dirs(const char *path) {
+    char tmp[4096];
+    size_t len = strlen(path);
+    if (len == 0 || len >= sizeof(tmp)) return;
+    memcpy(tmp, path, len + 1);
+    for (size_t i = 1; i < len; i++) {
+        if (tmp[i] == '/') {
+            tmp[i] = 0;
+            (void)mkdir(tmp, 0755);
+            tmp[i] = '/';
+        }
+    }
+    (void)mkdir(tmp, 0755);
+}
+
+static void linux_make_parent(const char *file_path) {
+    char dir[4096];
+    size_t len = strlen(file_path);
+    if (len == 0 || len >= sizeof(dir)) return;
+    memcpy(dir, file_path, len + 1);
+    char *slash = strrchr(dir, '/');
+    if (!slash || slash == dir) return;
+    *slash = 0;
+    linux_make_dirs(dir);
+}
+
+static bool linux_copy_self(const char *target) {
+    int in = open("/proc/self/exe", O_RDONLY);
+    if (in < 0) return false;
+    char tmp[8192];
+    snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", target, (long)getpid());
+    int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+    if (out < 0) {
+        close(in);
+        return false;
+    }
+    bool ok = true;
+    char buf[65536];
+    while (ok) {
+        ssize_t r = read(in, buf, sizeof(buf));
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            ok = false;
+            break;
+        }
+        if (r == 0) break;
+        ssize_t off = 0;
+        while (off < r) {
+            ssize_t written = write(out, buf + off, (size_t)(r - off));
+            if (written < 0) {
+                if (errno == EINTR) continue;
+                ok = false;
+                break;
+            }
+            off += written;
+        }
+    }
+    close(in);
+    if (ok) {
+        (void)fchmod(out, 0755);
+        if (close(out) != 0) ok = false;
+    } else {
+        close(out);
+    }
+    if (ok && rename(tmp, target) != 0) ok = false;
+    if (!ok) (void)unlink(tmp);
+    return ok;
+}
+
+static bool linux_write_desktop(const char *desktop, const char *target) {
+    char tmp[8192];
+    snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", desktop, (long)getpid());
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return false;
+    bool quote = strchr(target, ' ') != NULL || strchr(target, '\t') != NULL;
+    fprintf(f, "[Desktop Entry]\n");
+    fprintf(f, "Type=Application\n");
+    fprintf(f, "Name=Tangent\n");
+    fprintf(f, "Comment=Track interruptions at work\n");
+    if (quote) {
+        fprintf(f, "Exec=\"%s\"\n", target);
+    } else {
+        fprintf(f, "Exec=%s\n", target);
+    }
+    fprintf(f, "Terminal=false\n");
+    fprintf(f, "X-GNOME-Autostart-enabled=true\n");
+    bool ok = fflush(f) == 0;
+    if (fclose(f) != 0) ok = false;
+    if (ok && rename(tmp, desktop) != 0) ok = false;
+    if (!ok) (void)unlink(tmp);
+    return ok;
+}
+
+int32_t it_platform_install_autostart(void) {
+    char target[4096], desktop[4096];
+    if (!linux_autostart_paths(target, sizeof(target), desktop, sizeof(desktop))) return -1;
+    linux_make_parent(target);
+    linux_make_parent(desktop);
+    if (!linux_copy_self(target)) return -1;
+    if (!linux_write_desktop(desktop, target)) return -1;
+    g_install_state = 1;
+    return 0;
+}
+
+int32_t it_platform_uninstall_autostart(void) {
+    char target[4096], desktop[4096];
+    if (!linux_autostart_paths(target, sizeof(target), desktop, sizeof(desktop))) return -1;
+    if (unlink(desktop) != 0 && errno != ENOENT) return -1;
+    if (unlink(target) != 0 && errno != ENOENT) {
+        fprintf(stderr, "tangent: could not remove %s: %s\n", target, strerror(errno));
+    }
+    g_install_state = 0;
+    return 0;
+}
+
 static int32_t linux_init(bool headless) {
     (void)headless;
     g_caps = 0;
+    g_install_state = linux_detect_install_state();
     g_dpy = XOpenDisplay(NULL);
     if (!g_dpy) {
         fprintf(stderr, "tangent: cannot open X display; tray and hotkeys unavailable\n");
@@ -1019,7 +1220,8 @@ enum {
     WIN_MENU_INTERRUPTION = 105,
     WIN_MENU_PAUSE = 106,
     WIN_MENU_RESUME = 107,
-    WIN_MENU_IDLE = 108
+    WIN_MENU_IDLE = 108,
+    WIN_MENU_INSTALL = 109
 };
 
 static void win_add_tray(void) {
@@ -1179,6 +1381,8 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                              L"Resume (&R)\tSuper+Shift+R");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_IDLE,
                              L"Idle (&D)\tSuper+Shift+D");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_INSTALL,
+                             g_install_state ? L"Uninstall (&I)" : L"Install (&I)");
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
                 AppendMenuW(menu, MF_STRING, WIN_MENU_STATUS, L"&Status");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_SHOW_HTML, L"Show &HTML");
@@ -1198,6 +1402,8 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 else if (cmd == WIN_MENU_PAUSE) push_event(IT_EV_PAUSE);
                 else if (cmd == WIN_MENU_RESUME) push_event(IT_EV_RESUME);
                 else if (cmd == WIN_MENU_IDLE) push_event(IT_EV_IDLE);
+                else if (cmd == WIN_MENU_INSTALL)
+                    push_event(g_install_state ? IT_EV_UNINSTALL : IT_EV_INSTALL);
                 else if (cmd == WIN_MENU_STATUS) push_event(IT_EV_TRAY);
                 else if (cmd == WIN_MENU_SHOW_HTML) push_event(IT_EV_SHOW_HTML);
                 else if (cmd == WIN_MENU_QUIT) push_event(IT_EV_QUIT);
@@ -1274,9 +1480,131 @@ static LRESULT CALLBACK win_keyboard_hook(int code, WPARAM wParam, LPARAM lParam
     return CallNextHookEx(g_kb_hook, code, wParam, lParam);
 }
 
+/* --- Windows install / uninstall ---------------------------------------- */
+
+static bool win_get_self_path(wchar_t *buf, DWORD cap) {
+    DWORD n = GetModuleFileNameW(NULL, buf, cap);
+    if (n == 0 || n >= cap) return false;
+    buf[n] = 0;
+    return true;
+}
+
+static bool win_reg_get_install(wchar_t *out, DWORD cap) {
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                       L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                       0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) {
+        return false;
+    }
+    DWORD type = 0;
+    DWORD bytes = cap * sizeof(wchar_t);
+    LONG r = RegQueryValueExW(key, L"Tangent", NULL, &type, (LPBYTE)out, &bytes);
+    RegCloseKey(key);
+    if (r != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) return false;
+    DWORD chars = bytes / sizeof(wchar_t);
+    if (chars >= cap) chars = cap - 1;
+    out[chars] = 0;
+    if (out[0] == L'"') {
+        size_t len = wcslen(out);
+        if (len >= 2 && out[len - 1] == L'"') {
+            memmove(out, out + 1, (len - 1) * sizeof(wchar_t));
+            out[len - 2] = 0;
+        }
+    }
+    return out[0] != 0;
+}
+
+static bool win_reg_set_install(const wchar_t *path) {
+    wchar_t quoted[4096];
+    _snwprintf(quoted, 4095, L"\"%ls\"", path);
+    quoted[4095] = 0;
+    HKEY key;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER,
+                         L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                         0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL) != ERROR_SUCCESS) {
+        return false;
+    }
+    LONG r = RegSetValueExW(key, L"Tangent", 0, REG_SZ, (const BYTE *)quoted,
+                             (DWORD)((wcslen(quoted) + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+    return r == ERROR_SUCCESS;
+}
+
+static bool win_reg_delete_install(void) {
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                       L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                       0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
+        return true;
+    }
+    LONG r = RegDeleteValueW(key, L"Tangent");
+    RegCloseKey(key);
+    return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
+}
+
+static int win_detect_install_state(void) {
+    wchar_t self[4096], installed[4096];
+    if (!win_get_self_path(self, 4096)) return 0;
+    if (!win_reg_get_install(installed, 4096)) return 0;
+    return _wcsicmp(self, installed) == 0 ? 1 : 0;
+}
+
+int32_t it_platform_install_autostart(void) {
+    wchar_t self[4096];
+    if (!win_get_self_path(self, 4096)) return -1;
+    wchar_t old[4096];
+    bool had_old = win_reg_get_install(old, 4096);
+    wchar_t local[4096];
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, 4096);
+    if (n == 0 || n >= 4096) return -1;
+    wchar_t programs[4096], dir[4096], target[4096];
+    _snwprintf(programs, 4095, L"%ls\\Programs", local);
+    programs[4095] = 0;
+    CreateDirectoryW(programs, NULL);
+    _snwprintf(dir, 4095, L"%ls\\Programs\\Tangent", local);
+    dir[4095] = 0;
+    CreateDirectoryW(dir, NULL);
+    _snwprintf(target, 4095, L"%ls\\tangent.exe", dir);
+    target[4095] = 0;
+    if (!CopyFileW(self, target, FALSE)) {
+        DWORD err = GetLastError();
+        _snwprintf(target, 4095, L"%ls\\tangent-%lu.exe", dir,
+                    (unsigned long)GetCurrentProcessId());
+        target[4095] = 0;
+        if (!CopyFileW(self, target, FALSE)) {
+            fprintf(stderr, "tangent: could not copy executable (error %lu)\n",
+                    (unsigned long)err);
+            return -1;
+        }
+    }
+    if (!win_reg_set_install(target)) return -1;
+    if (had_old && _wcsicmp(old, self) != 0 && _wcsicmp(old, target) != 0) {
+        (void)DeleteFileW(old);
+    }
+    g_install_state = 1;
+    return 0;
+}
+
+int32_t it_platform_uninstall_autostart(void) {
+    wchar_t installed[4096];
+    bool have = win_reg_get_install(installed, 4096);
+    if (!win_reg_delete_install()) return -1;
+    if (have && DeleteFileW(installed) == 0) {
+        DWORD err = GetLastError();
+        if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND) {
+            (void)MoveFileExW(installed, NULL, MOVEFILE_DELAY_UNTIL_REBOOT);
+            fprintf(stderr, "tangent: could not remove installed executable (error %lu)\n",
+                    (unsigned long)err);
+        }
+    }
+    g_install_state = 0;
+    return 0;
+}
+
 static int32_t win_init(bool headless) {
     (void)headless;
     g_caps = 0;
+    g_install_state = win_detect_install_state();
     /* Tray app: detach from a console window if one was opened for us. */
     FreeConsole();
     HINSTANCE inst = GetModuleHandleW(NULL);

@@ -42,8 +42,15 @@ hooks.
   `Idle`, `Distracted`) on the left and its elapsed duration on the right, then
   action items for Distraction, Interruption, Pause, Resume and Idle (underlined
   accelerator letters, with the `Super+Shift+...` hotkey right-aligned), then
-  **Status**, **Show HTML**, and **Exit**. Typing a menu accelerator while the
-  menu is open activates that item; `Escape` dismisses the menu.
+  **Install** or **Uninstall** (also underlined `I`; only one is shown), **Status**,
+  **Show HTML**, and **Exit**. Typing a menu accelerator while the menu is open
+  activates that item; `Escape` dismisses the menu.
+- **Install** copies the running executable to a per-user location and enables
+  start-at-login: `$HOME/.local/bin/tangent` plus
+  `$XDG_CONFIG_HOME/autostart/tangent.desktop` on Linux, or
+  `%LOCALAPPDATA%\Programs\Tangent\tangent.exe` plus the per-user
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry on Windows.
+  **Uninstall** removes the startup entry and the installed copy.
 - The tray icon shows the current state, using the same colors as the HTML
   report and a consistent white glyph:
 
@@ -294,8 +301,11 @@ rcedit-x64.exe tangent-windows-x64.exe --set-icon assets\tangent.ico
 - The tray icon on Linux is an XEmbed system tray icon; desktops without an
   XEmbed tray (e.g. stock GNOME) may not show it unless a tray extension is
   installed.
-- No installer or auto-start entry is created; start it from your desktop
-  autostart or a startup shortcut.
+- The tray menu can install/uninstall the current executable for per-user
+  autostart (`~/.local/bin/tangent` + XDG autostart on Linux,
+  `%LOCALAPPDATA%\Programs\Tangent\tangent.exe` + HKCU Run on Windows).
+  No system-wide installer or admin-level service is created; the install
+  state is checked once at startup and cached for the process lifetime.
 
 ## License
 
