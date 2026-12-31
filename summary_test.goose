@@ -99,12 +99,15 @@ fn check_main_day_html() {
     has_text(html, ">Int</text>", "daily chart interruption column header");
     has_text(html, ">Pause</text>", "daily chart pause column header");
     has_text(html, ">Dist</text>", "daily chart distraction column header");
-    has_text(html, "x='1125'", "daily chart has four value columns");
+    has_text(html, ">Idle</text>", "daily chart idle column header");
+    has_text(html, "x='1120'", "daily chart has five value columns");
     has_text(html, "<th class='num'>Work</th><th class='num'>Pauses</th><th class='num'>Interruptions</th>",
               "daily totals order is work, pause, interruption");
-    has_text(html, "<th class='num'>Longest pause</th><th class='num'>Longest interruption</th>",
-              "daily stats order is pause before interruption");
-    has_text(html, "<text x='980' y='12' text-anchor='end'>Pause</text><text x='1055' y='12' text-anchor='end'>Int</text>",
+    has_text(html, "Distractions</th><th class='num'>Idle</th>",
+              "daily totals idle is at the end");
+    has_text(html, "<th class='num'>Longest pause</th><th class='num'>Longest interruption</th><th class='num'>Longest idle</th>",
+              "daily stats order is pause, interruption, idle");
+    has_text(html, "<text x='880' y='12' text-anchor='end'>Work</text><text x='940' y='12' text-anchor='end'>Pause</text><text x='1000' y='12' text-anchor='end'>Int</text>",
               "chart columns order is work, pause, interruption");
     let pause_bar = find(html, "height='20' fill='#1565c0'");
     let int_bar = find(html, "height='20' fill='#c2410c'");
@@ -233,7 +236,20 @@ fn check_idle_transition() {
     testutil::check(found, "idle transition day found");
     testutil::check_eq_i64(day.work, 90, "idle stops work and resume starts it again");
     testutil::check_eq_i64(day.work_stretches, 2, "idle splits work into two stretches");
+    testutil::check_eq_i64(day.idle, 60, "closed idle span is tracked");
+
+    let html_path = with_suffix(base, ".html");
+    testutil::check(summary::generate_file(path, html_path, "", day0 + 3800, true),
+                    "generate idle HTML");
+    let html = read_all(html_path);
+    has_text(html, ">Idle</text>", "idle column in chart");
+    has_text(html, "<th class='num'>Longest idle</th>", "idle stat column");
+    has_text(html, "idle</span></h3>", "idle in day summary header");
+    has_text(html, "<span class='dot idle'></span>Idle", "idle row in detail table");
+    has_text(html, "fill='#546e7a'", "idle gray in timeline");
+    has_text(html, "1m 50s", "open idle span extended to now");
     let _ = delete_file(path);
+    let _ = delete_file(html_path);
 }
 
 fn main() {

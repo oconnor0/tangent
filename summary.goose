@@ -11,6 +11,7 @@ enum SpanKind {
     Work,
     Interruption,
     Pause,
+    Idle,
 }
 
 struct Segment {
@@ -40,11 +41,13 @@ struct DaySummary {
     work:                 i64,
     interruption:         i64,
     pause:                i64,
+    idle:                 i64,
     distractions:         i64,
     work_stretches:       i64,
     longest_work:         i64,
     longest_interruption: i64,
     longest_pause:        i64,
+    longest_idle:         i64,
     interruption_events:  i64,
     pause_events:         i64,
     events:               i64,
@@ -55,6 +58,7 @@ fn span_kind_name(k: SpanKind) -> const u8[:] {
         Work => { return "Work"; },
         Interruption => { return "Interruption"; },
         Pause => { return "Pause"; },
+        Idle => { return "Idle"; },
     }
 }
 
@@ -63,6 +67,7 @@ fn span_kind_class(k: SpanKind) -> const u8[:] {
         Work => { return "work"; },
         Interruption => { return "interruption"; },
         Pause => { return "pause"; },
+        Idle => { return "idle"; },
     }
 }
 
@@ -75,11 +80,13 @@ fn ensure_day(days: DaySummary[>..]&, day_start: i64) -> i64 {
         work:                 0,
         interruption:         0,
         pause:                0,
+        idle:                 0,
         distractions:         0,
         work_stretches:       0,
         longest_work:         0,
         longest_interruption: 0,
         longest_pause:        0,
+        longest_idle:         0,
         interruption_events:  0,
         pause_events:         0,
         events:               0,
@@ -133,6 +140,8 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             push_span(segments, days, since, ts, SpanKind.Interruption, since_source);
         } else if phase == model::Phase.Paused {
             push_span(segments, days, since, ts, SpanKind.Pause, since_source);
+        } else if phase == model::Phase.Idle && since > 0 {
+            push_span(segments, days, since, ts, SpanKind.Idle, since_source);
         }
     }
 
@@ -144,10 +153,14 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
         days[day_index].events += 1;
         match ev.kind {
             Start => {
-                // A new start means a new daemon run. If the previous run left
-                // a span open (crash), close it at its last known event rather
-                // than counting the downtime as work.
-                if phase != model::Phase.Idle { close_at(prev_ts); }
+                // A new start means a new daemon run or a resume from idle. If
+                // the previous run left a span open (crash), close it at its
+                // last known event rather than counting the downtime as work.
+                if phase != model::Phase.Idle {
+                    close_at(prev_ts);
+                } else if since > 0 {
+                    close_at(ev.ts);
+                }
                 phase = model::Phase.Working;
                 since = ev.ts;
                 since_source = ev.source;
@@ -161,7 +174,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             },
             Interruption => {
                 if phase != model::Phase.Interrupted {
-                    if phase != model::Phase.Idle { close_at(ev.ts); }
+                    close_at(ev.ts);
                     phase = model::Phase.Interrupted;
                     since = ev.ts;
                     since_source = ev.source;
@@ -170,7 +183,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             },
             Pause => {
                 if phase != model::Phase.Paused {
-                    if phase != model::Phase.Idle { close_at(ev.ts); }
+                    close_at(ev.ts);
                     phase = model::Phase.Paused;
                     since = ev.ts;
                     since_source = ev.source;
@@ -178,7 +191,8 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                 }
             },
             Resume => {
-                if phase == model::Phase.Paused || phase == model::Phase.Interrupted {
+                if phase == model::Phase.Paused || phase == model::Phase.Interrupted ||
+                   (phase == model::Phase.Idle && since > 0) {
                     close_at(ev.ts);
                     phase = model::Phase.Working;
                     since = ev.ts;
@@ -186,25 +200,25 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                 }
             },
             Idle => {
-                if phase != model::Phase.Idle { close_at(ev.ts); }
+                close_at(ev.ts);
                 phase = model::Phase.Idle;
                 since = ev.ts;
                 since_source = ev.source;
             },
             Shutdown => {
-                if phase != model::Phase.Idle { close_at(ev.ts); }
+                close_at(ev.ts);
                 phase = model::Phase.Idle;
                 since = ev.ts;
                 since_source = ev.source;
             },
             Logoff => {
-                if phase != model::Phase.Idle { close_at(ev.ts); }
+                close_at(ev.ts);
                 phase = model::Phase.Idle;
                 since = ev.ts;
                 since_source = ev.source;
             },
             Stop => {
-                if phase != model::Phase.Idle { close_at(ev.ts); }
+                close_at(ev.ts);
                 phase = model::Phase.Idle;
                 since = ev.ts;
                 since_source = ev.source;
@@ -213,7 +227,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
         }
         prev_ts = ev.ts;
     }
-    if phase != model::Phase.Idle && extend_open && now > since {
+    if extend_open && now > since && (phase != model::Phase.Idle || since > 0) {
         close_at(now);
     }
     return phase, since;
@@ -238,6 +252,10 @@ fn aggregate(days: DaySummary[>..]&, segments: Segment[>..]&, markers: Marker[>.
                 days[i].pause += dur;
                 if dur > days[i].longest_pause { days[i].longest_pause = dur; }
             },
+            Idle => {
+                days[i].idle += dur;
+                if dur > days[i].longest_idle { days[i].longest_idle = dur; }
+            },
         }
     }
     for m in markers {
@@ -252,6 +270,16 @@ fn read_text(path_in: const u8[:]) -> u8[>..] {
     if !file_exists(path_in) { return out; }
     if !read_file(path_in, out) { out.clear(); }
     return out;
+}
+
+fn log_ends_idle(data_path: const u8[:]) -> bool {
+    let text = read_text(data_path);
+    var last = model::Kind.Unknown;
+    for line in split(text, '\n') {
+        let ev, ok = model::parse_event_line(line);
+        if ok { last = ev.kind; }
+    }
+    return last == model::Kind.Idle;
 }
 
 // The HTML summary lives beside the event log as summary.html.
@@ -283,11 +311,13 @@ fn find_day(days: DaySummary[>..]&, day_start: i64) -> DaySummary, bool {
         work:                 0,
         interruption:         0,
         pause:                0,
+        idle:                 0,
         distractions:         0,
         work_stretches:       0,
         longest_work:         0,
         longest_interruption: 0,
         longest_pause:        0,
+        longest_idle:         0,
         interruption_events:  0,
         pause_events:         0,
         events:               0,
@@ -380,7 +410,7 @@ fn write_css(out: u8[>..]&) {
     out.append("tfoot td { font-weight: 600; border-top: 2px solid #dfe4e9; }\n");
     out.append(".legend { display: flex; gap: 1.25rem; flex-wrap: wrap; margin: .25rem 0 .75rem; font-size: .9rem; color: #39424b; }\n");
     out.append(".swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -.05rem; }\n");
-    out.append(".work { background: #2e7d32; } .interruption { background: #c2410c; } .pause { background: #1565c0; } .distraction { background: #8e24aa; }\n");
+    out.append(".work { background: #2e7d32; } .interruption { background: #c2410c; } .pause { background: #1565c0; } .distraction { background: #8e24aa; } .idle { background: #546e7a; }\n");
     out.append(".dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; }\n");
     out.append(".muted { color: #66727e; font-weight: 400; font-size: .88em; }\n");
     out.append("svg { display: block; width: 100%; height: auto; font-family: inherit; }\n");
@@ -393,17 +423,19 @@ fn write_css(out: u8[>..]&) {
 // --- HTML rendering -----------------------------------------------------
 
 fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
-    out.append("<table><thead><tr><th>Date</th><th class='num'>Work</th><th class='num'>Pauses</th><th class='num'>Interruptions</th><th class='num'>Tracked total</th><th class='num'>Work share</th><th class='num'>Distractions</th></tr></thead><tbody>");
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Work</th><th class='num'>Pauses</th><th class='num'>Interruptions</th><th class='num'>Tracked total</th><th class='num'>Work share</th><th class='num'>Distractions</th><th class='num'>Idle</th></tr></thead><tbody>");
     var total_work:  i64 = 0;
     var total_int:   i64 = 0;
     var total_pause: i64 = 0;
     var total_dist:  i64 = 0;
+    var total_idle:  i64 = 0;
     for d in days {
         let total = d.work + d.interruption + d.pause;
         total_work += d.work;
         total_int += d.interruption;
         total_pause += d.pause;
         total_dist += d.distractions;
+        total_idle += d.idle;
         out.append("<tr><td>");
         format_date(out, d.day_start);
         out.append("</td><td class='num'>");
@@ -420,6 +452,8 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
         out.append("%");
         out.append("</td><td class='num'>");
         format_int(out, d.distractions, 10, 0, ' ');
+        out.append("</td><td class='num'>");
+        format_duration(out, d.idle);
         out.append("</td></tr>");
     }
     let grand = total_work + total_int + total_pause;
@@ -437,22 +471,26 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
     out.append("%");
     out.append("</td><td class='num'>");
     format_int(out, total_dist, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_duration(out, total_idle);
     out.append("</td></tr></tfoot></table>");
 }
 
 fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
-    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest pause</th><th class='num'>Longest interruption</th></tr></thead><tbody>");
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest pause</th><th class='num'>Longest interruption</th><th class='num'>Longest idle</th></tr></thead><tbody>");
     var total_stretches: i64 = 0;
     var total_work:      i64 = 0;
     var max_work:        i64 = 0;
     var max_int:         i64 = 0;
     var max_pause:       i64 = 0;
+    var max_idle:        i64 = 0;
     for d in days {
         total_stretches += d.work_stretches;
         total_work += d.work;
         if d.longest_work > max_work { max_work = d.longest_work; }
         if d.longest_interruption > max_int { max_int = d.longest_interruption; }
         if d.longest_pause > max_pause { max_pause = d.longest_pause; }
+        if d.longest_idle > max_idle { max_idle = d.longest_idle; }
         out.append("<tr><td>");
         format_date(out, d.day_start);
         out.append("</td><td class='num'>");
@@ -466,6 +504,8 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
         format_duration(out, d.longest_pause);
         out.append("</td><td class='num'>");
         format_duration(out, d.longest_interruption);
+        out.append("</td><td class='num'>");
+        format_duration(out, d.longest_idle);
         out.append("</td></tr>");
     }
     out.append("</tbody><tfoot><tr><td>Overall</td><td class='num'>");
@@ -479,6 +519,8 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
     format_duration(out, max_pause);
     out.append("</td><td class='num'>");
     format_duration(out, max_int);
+    out.append("</td><td class='num'>");
+    format_duration(out, max_idle);
     out.append("</td></tr></tfoot></table>");
 }
 
@@ -497,10 +539,11 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
     out.append("<svg viewBox='0 0 1200 ");
     format_int(out, height, 10, 0, ' ');
     out.append("' role='img' aria-label='Daily work and interruption time'>");
-    out.append("<text x='900' y='12' text-anchor='end'>Work</text>");
-    out.append("<text x='980' y='12' text-anchor='end'>Pause</text>");
-    out.append("<text x='1055' y='12' text-anchor='end'>Int</text>");
-    out.append("<text x='1125' y='12' text-anchor='end'>Dist</text>");
+    out.append("<text x='880' y='12' text-anchor='end'>Work</text>");
+    out.append("<text x='940' y='12' text-anchor='end'>Pause</text>");
+    out.append("<text x='1000' y='12' text-anchor='end'>Int</text>");
+    out.append("<text x='1055' y='12' text-anchor='end'>Dist</text>");
+    out.append("<text x='1120' y='12' text-anchor='end'>Idle</text>");
     for d, i in days {
         let y = top + i * row_h;
         var work_px = if max_total > 0 { d.work * chart_w / max_total } else { 0 };
@@ -558,25 +601,30 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
             out.append("</title></rect>");
             x += int_px;
         }
-        out.append("<text x='900' y='");
+        out.append("<text x='880' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_hm(out, d.work);
         out.append("</text>");
-        out.append("<text x='980' y='");
+        out.append("<text x='940' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_hm(out, d.pause);
         out.append("</text>");
-        out.append("<text x='1055' y='");
+        out.append("<text x='1000' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_hm(out, d.interruption);
         out.append("</text>");
-        out.append("<text x='1125' y='");
+        out.append("<text x='1055' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_int(out, d.distractions, 10, 0, ' ');
+        out.append("</text>");
+        out.append("<text x='1120' y='");
+        format(out, y + 15);
+        out.append("' text-anchor='end'>");
+        format_hm(out, d.idle);
         out.append("</text>");
     }
     out.append("</svg>");
@@ -610,7 +658,11 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
         let px = off * w / len;
         var pw = dur * w / len;
         if pw < 1 { pw = 1; }
-        let fill = if seg.kind == SpanKind.Work { "#2e7d32" } else if seg.kind == SpanKind.Interruption { "#c2410c" } else { "#1565c0" };
+        var fill = "#546e7a";
+        if seg.kind == SpanKind.Work { fill = "#2e7d32"; }
+        else if seg.kind == SpanKind.Pause { fill = "#1565c0"; }
+        else if seg.kind == SpanKind.Interruption { fill = "#c2410c"; }
+        else if seg.kind == SpanKind.Idle { fill = "#546e7a"; }
         out.append("<rect x='");
         format(out, x0 + px);
         out.append("' y='");
@@ -710,7 +762,9 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
     format_duration(out, day.interruption);
     out.append(" interruptions · ");
     format_int(out, day.distractions, 10, 0, ' ');
-    out.append(" distractions</span></h3>");
+    out.append(" distractions · ");
+    format_duration(out, day.idle);
+    out.append(" idle</span></h3>");
     render_timeline(out, day, segments, markers);
 
     out.append("<table><thead><tr><th>Start</th><th>End</th><th>Kind</th><th>Source</th><th class='num'>Duration</th></tr></thead><tbody>");
@@ -778,7 +832,7 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
     out.append("</section>\n");
 
     out.append("<section class='card'><h2>Work vs Interruption Time</h2>");
-    out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch pause'></span>Pauses</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch distraction'></span>Distractions</span></div>");
+    out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch pause'></span>Pauses</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch distraction'></span>Distractions</span><span><span class='swatch idle'></span>Idle</span></div>");
     render_daily_chart(out, days);
     out.append("</section>\n");
 
@@ -827,6 +881,11 @@ fn generate_file(data_path: const u8[:], out_path: const u8[:], date_filter: con
 // Generate the live HTML report beside the data file. Returns its path.
 fn generate_live_file(data_path: const u8[:], now: i64) -> u8[>..], bool {
     let html_path = summary_path(data_path);
-    let ok = generate_file(data_path, html_path, "", now, true);
-    return html_path, ok;
+    var extend = true;
+    let st, ok = model::read_status_file(data_path);
+    if ok && st.running && st.state == model::Phase.Idle {
+        extend = log_ends_idle(data_path);
+    }
+    let ok2 = generate_file(data_path, html_path, "", now, extend);
+    return html_path, ok2;
 }

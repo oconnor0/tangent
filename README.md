@@ -179,16 +179,17 @@ span should be extended to the current time.
 The generated HTML has:
 
 - A per-day table: date, work, pauses, interruptions, tracked total, work
-  share, and distraction count.
+  share, distraction count, and idle time.
 - A **Daily Stats** table per day: work stretches, longest work stretch,
-  average work stretch, longest pause, and longest interruption.
+  average work stretch, longest pause, longest interruption, and longest idle.
 - A stacked bar chart comparing work, pause and interruption time per day
-  (most productive/intentional to least), with four narrow value columns
-  (Work / Pause / Int / Dist) per day.
-- Per-day detail, newest day first: a 24-hour timeline (with purple distraction
-  markers) and a table of each work/interruption/pause span plus distraction
-  rows (duration `instant`) sorted into the timeline between the spans they
-  distract from.
+  (most productive/intentional to least), with five narrow value columns
+  (Work / Pause / Int / Dist / Idle) per day. Idle is shown separately and is
+  not part of tracked total or work share.
+- Per-day detail, newest day first: a 24-hour timeline (with gray idle spans
+  and purple distraction markers) and a table of each work/interruption/pause
+  span, idle span, and distraction row (duration `instant`) sorted into the
+  timeline between the spans they distract from.
 
 ## Headless testing
 

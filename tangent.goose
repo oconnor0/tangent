@@ -154,9 +154,12 @@ fn run_summary(opts: cli::Options, data_path: const u8[:]) -> i32 {
         extend = true;
     } else {
         let st, ok = model::read_status_file(data_path);
-        if ok && st.running && st.state != model::Phase.Idle &&
-           platform::it_platform_process_alive(st.pid) {
-            extend = true;
+        if ok && st.running && platform::it_platform_process_alive(st.pid) {
+            if st.state == model::Phase.Idle {
+                extend = summary::log_ends_idle(data_path);
+            } else {
+                extend = true;
+            }
         }
     }
     var date_filter: u8[>..] = [];
