@@ -66,11 +66,8 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
 
     var t = model::new_tracker();
     let start_ts = app::current_ts();
-    if !app::emit(t, data_path, model::Kind.Start, model::Source.Cli, start_ts) {
-        write_stderr(str("tangent: cannot write data file ", data_path, "\n"));
-        platform::it_platform_shutdown();
-        return 1;
-    }
+    model::write_status_file(data_path, t, true, start_ts);
+    let _ = platform::set_tray_state(platform::TRAY_IDLE);
 
     var iterations:  i64 = 0;
     var flash_until: i64 = 0;
@@ -152,7 +149,8 @@ fn run_summary(opts: cli::Options, data_path: const u8[:]) -> i32 {
         extend = true;
     } else {
         let st, ok = model::read_status_file(data_path);
-        if ok && st.running && platform::it_platform_process_alive(st.pid) {
+        if ok && st.running && st.state != model::Phase.Idle &&
+           platform::it_platform_process_alive(st.pid) {
             extend = true;
         }
     }
@@ -173,8 +171,10 @@ fn run_status(data_path: const u8[:]) -> i32 {
     let st, ok = model::read_status_file(data_path);
     var t = model::new_tracker();
     var alive = false;
+    var extend_today = false;
     if ok {
         alive = st.running && platform::it_platform_process_alive(st.pid);
+        extend_today = alive && st.state != model::Phase.Idle;
         t.phase = st.state;
         t.since = st.since;
         if alive {
@@ -187,7 +187,7 @@ fn run_status(data_path: const u8[:]) -> i32 {
     } else {
         write_stdout("daemon: not running (no status file)\n");
     }
-    let text = app::status_text(t, data_path, now, alive);
+    let text = app::status_text(t, data_path, now, extend_today);
     write_stdout(text);
     write_stdout("\n");
     return 0;

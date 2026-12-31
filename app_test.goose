@@ -174,7 +174,28 @@ fn check_tray_state_mapping() {
     cleanup(path);
 }
 
+fn check_idle_resume() {
+    let t0: i64 = 1767225600 + 100;
+    let base = testutil::temp_path("app-idle");
+    let path = with_suffix(base, ".jsonl");
+    cleanup(path);
+
+    var t = model::new_tracker();
+    testutil::check(t.phase == model::Phase.Idle, "tracker starts idle");
+    testutil::check(platform::tray_state() == platform::TRAY_IDLE, "tray starts idle");
+    testutil::check(app::emit(t, path, model::Kind.Resume, model::Source.Hotkey, t0),
+                    "resume from idle emit");
+    testutil::check(t.phase == model::Phase.Working, "working after idle resume");
+    testutil::check(platform::tray_state() == platform::TRAY_WORKING,
+                    "tray working after idle resume");
+    let content = model::read_log(path);
+    testutil::check(find(content, "\"event\":\"start\",\"source\":\"hotkey\"") >= 0,
+                    "idle resume logs start");
+    cleanup(path);
+}
+
 fn main() {
+    check_idle_resume();
     check_full_sequence();
     check_generate_live_html();
     check_live_status_and_auto_lock();

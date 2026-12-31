@@ -202,6 +202,13 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
             return true;
         },
         Resume => {
+            if t.phase == Phase.Idle {
+                format_event_line(out, Event { ts: ts, kind: Kind.Start, source: source });
+                t.phase = Phase.Working;
+                t.since = ts;
+                t.auto_paused = false;
+                return true;
+            }
             if t.phase != Phase.Paused && t.phase != Phase.Interrupted { return false; }
             format_event_line(out, Event { ts: ts, kind: Kind.Resume, source: source });
             t.phase = Phase.Working;

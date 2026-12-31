@@ -19,7 +19,8 @@ hooks.
   - `Super+Shift+Q` — mark a distraction (instantaneous, no duration)
   - `Super+Shift+W` — begin an interruption
   - `Super+Shift+E` — begin a pause
-  - `Super+Shift+R` — resume work (ends the current interruption or pause)
+  - `Super+Shift+R` — resume work (ends the current interruption or pause, or
+    begins work when the daemon starts idle)
 
   All four are left-hand chords: hold left Super with the thumb, left Shift
   with the pinky, and tap Q/W/E/R with the other fingers. (S was avoided
@@ -27,6 +28,10 @@ hooks.
   chord is registered independently; if `RegisterHotKey` fails for a chord
   (reserved by Windows or already claimed by another app), Tangent falls back
   to a `WH_KEYBOARD_LL` hook for that chord.
+- Starts in the idle state (blue-gray dash) and writes no work time until
+  `Super+Shift+R` begins work. Resuming from idle writes a `start` event with
+  source `hotkey`; `Q` still flashes the distraction diamond and returns to
+  idle.
 - Left click the tray icon for a status dialog; right click opens a context menu
   with **Status**, **Show HTML**, and **Quit**.
 - The tray icon shows the current state, using the same colors as the HTML
@@ -116,7 +121,7 @@ console window when started.
 One JSON object per line, appended at each event:
 
 ```json
-{"ts":1767225600,"event":"start","source":"cli"}
+{"ts":1767225600,"event":"start","source":"hotkey"}
 {"ts":1767225900,"event":"distraction","source":"hotkey"}
 {"ts":1767226200,"event":"interruption","source":"hotkey"}
 {"ts":1767226500,"event":"resume","source":"hotkey"}
@@ -127,7 +132,9 @@ One JSON object per line, appended at each event:
 
 Events:
 
-- `start` / `stop` — daemon session boundaries.
+- `start` — begins a work span. The daemon starts idle; pressing `Super+Shift+R`
+  while idle writes `start` with source `hotkey` and switches to working.
+- `stop` — written when a non-abrupt daemon run exits.
 - `distraction` — an instantaneous marker.
 - `interruption` / `pause` — begin a timed span.
 - `resume` — end the current pause or interruption and return to work.
@@ -138,13 +145,14 @@ Events:
   signal handler. They close any open span.
 
 A `.status` file beside the data file records the daemon PID, running flag,
-current state and session counters; it is used by `status` and by `summary` to
-know whether an open span should be extended to the current time.
+current state and session counters; it is written immediately at startup with
+state `idle`, and is used by `status` and by `summary` to know whether an open
+span should be extended to the current time.
 
 ## Summary / accounting rules
 
 - Work time is wall-clock time while the daemon is running in the working
-  state.
+  state. Time before `Super+Shift+R` starts work from idle is not counted.
 - A pause or interruption begins at its event and ends at the next `resume`
   (or at a shutdown/logoff/stop/new session start).
 - Distractions are instantaneous and counted separately.
@@ -188,9 +196,10 @@ The test suite runs with `TANGENT_HEADLESS=1` and `TZ=UTC` and covers:
   status text, and tray icon state mapping (`working`, `interrupted`, `paused`,
   `idle`, and the 3-second distraction flash).
 - CLI parsing and errors.
-- End-to-end headless daemon runs: bounded loop (`start` + `stop`), `SIGTERM`
-  marking a `shutdown` event, default `XDG_DATA_HOME` path, `summary` and
-  `status` commands, and summary-while-running detection.
+- End-to-end headless daemon runs: idle startup, bounded loop (`stop` only when
+  never resumed), `SIGTERM` marking a `shutdown` event, default
+  `XDG_DATA_HOME` path, `summary` and `status` commands, and summary/status
+  while running idle.
 
 The C sidecar's Windows branch is also compilation-checked from Linux with:
 

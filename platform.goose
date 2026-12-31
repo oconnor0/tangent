@@ -39,7 +39,7 @@ let SHAPE_BARS = 2;
 let SHAPE_STOP = 3;
 let SHAPE_DIAMOND = 4;
 
-var tray_state_value: i32 = TRAY_WORKING;
+var tray_state_value: i32 = TRAY_IDLE;
 
 extern fn it_platform_init(headless: bool, data_path: const u8[:]) -> i32 = "it_platform_init";
 extern fn it_platform_shutdown() = "it_platform_shutdown";

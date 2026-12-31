@@ -54,8 +54,11 @@ try {
     $out | Write-Host
     $out | Out-File -FilePath $log -Append -Encoding utf8
     if ($rc -ne 0) { Fail "tangent.exe headless smoke failed with exit code $rc" }
-    if (-not (Select-String -Path $data -Pattern '"event":"start"' -Quiet)) { Fail "start event missing" }
+    if (Select-String -Path $data -Pattern '"event":"start"' -Quiet) { Fail "idle start must not open a work span" }
     if (-not (Select-String -Path $data -Pattern '"event":"stop"' -Quiet)) { Fail "stop event missing" }
+    $status = "$data.status"
+    if (-not (Test-Path $status)) { Fail "status file missing" }
+    if (-not (Select-String -Path $status -Pattern '"state":"idle"' -Quiet)) { Fail "idle state missing" }
     Write-Host "windows tests: ok"
 } catch {
     Write-Host "::error::$($_.Exception.Message)"

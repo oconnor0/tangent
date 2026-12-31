@@ -99,8 +99,10 @@ fn check_state_machine() {
 
     testutil::check(model::apply(lines, t, model::Kind.Shutdown, model::Source.System, 1300), "shutdown applies");
     testutil::check(t.phase == model::Phase.Idle && !t.auto_paused, "shutdown idles");
-    testutil::check(!model::apply(lines, t, model::Kind.Resume, model::Source.Hotkey, 1310),
-                    "resume after shutdown ignored");
+    testutil::check(model::apply(lines, t, model::Kind.Resume, model::Source.Hotkey, 1310),
+                    "resume from idle starts work");
+    testutil::check(t.phase == model::Phase.Working && t.since == 1310,
+                    "working after resume from idle");
     testutil::check(t.pauses == 3, "three pause begins");
 
     var expected: u8[>..] = [];
@@ -118,6 +120,7 @@ fn check_state_machine() {
     expected.append("{\"ts\":1220,\"event\":\"unlock\",\"source\":\"unlock\"}\n");
     expected.append("{\"ts\":1230,\"event\":\"resume\",\"source\":\"hotkey\"}\n");
     expected.append("{\"ts\":1300,\"event\":\"shutdown\",\"source\":\"system\"}\n");
+    expected.append("{\"ts\":1310,\"event\":\"start\",\"source\":\"hotkey\"}\n");
     testutil::check(lines == expected, "exact logged lines for the full sequence");
 }
 

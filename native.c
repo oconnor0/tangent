@@ -98,7 +98,7 @@ static const int HOTKEY_EVENTS[4] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
 #define IT_COLOR_DISTRACTION_HEX "#8e24aa"
 
 #define IT_TRAY_MASK_MAX 64
-static int g_tray_state = IT_TRAY_WORKING;
+static int g_tray_state = IT_TRAY_IDLE;
 static unsigned char g_tray_mask[IT_TRAY_MASK_MAX * IT_TRAY_MASK_MAX];
 static int g_tray_mask_w = 0;
 static int g_tray_mask_h = 0;
@@ -1218,7 +1218,7 @@ int32_t it_platform_init(bool headless, it_bytes data_path) {
     clear_events();
     g_headless = headless ? 1 : 0;
     g_termination_logged = 0;
-    g_tray_state = IT_TRAY_WORKING;
+    g_tray_state = IT_TRAY_IDLE;
     if (data_path.len > 0 && data_path.len < (int64_t)sizeof(g_data_path)) {
         memcpy(g_data_path, data_path.data, (size_t)data_path.len);
         g_data_path[data_path.len] = 0;

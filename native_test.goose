@@ -57,6 +57,7 @@ fn check_default_path_and_dirs() {
 fn check_headless_lifecycle() {
     let caps = platform::it_platform_init(true, "");
     testutil::check(caps == 0, "headless init reports no native capabilities");
+    testutil::check(platform::tray_state() == platform::TRAY_IDLE, "tray starts idle");
     testutil::check(platform::it_platform_poll() == platform::EV_NONE, "headless poll returns none");
 
     platform::it_platform_inject_event(platform::EV_DISTRACTION);
