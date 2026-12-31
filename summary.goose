@@ -27,6 +27,14 @@ struct Marker {
     source:    model::Source,
 }
 
+struct DetailRow {
+    start:       i64,
+    end:         i64,
+    kind:        SpanKind,
+    distraction: bool,
+    source:      model::Source,
+}
+
 struct DaySummary {
     day_start:           i64,
     work:                i64,
@@ -344,7 +352,7 @@ fn write_css(out: u8[>..]&) {
     out.append("tfoot td { font-weight: 600; border-top: 2px solid #dfe4e9; }\n");
     out.append(".legend { display: flex; gap: 1.25rem; flex-wrap: wrap; margin: .25rem 0 .75rem; font-size: .9rem; color: #39424b; }\n");
     out.append(".swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -.05rem; }\n");
-    out.append(".work { background: #2e7d32; } .interruption { background: #ef6c00; } .pause { background: #1565c0; }\n");
+    out.append(".work { background: #2e7d32; } .interruption { background: #ef6c00; } .pause { background: #1565c0; } .distraction { background: #8e24aa; }\n");
     out.append(".dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; }\n");
     out.append(".muted { color: #66727e; font-weight: 400; font-size: .88em; }\n");
     out.append("svg { display: block; width: 100%; height: auto; font-family: inherit; }\n");
@@ -487,12 +495,18 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
             format_hm(out, d.pause);
             out.append(" pause");
         }
+        if d.distractions > 0 {
+            out.append(" / ");
+            format_int(out, d.distractions, 10, 0, ' ');
+            out.append(" dist");
+        }
         out.append("</text>");
     }
     out.append("</svg>");
 }
 
-fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&) {
+fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
+                    markers: Marker[>..]&) {
     let x0 = 60;
     let w = 720;
     let y = 8;
@@ -538,6 +552,24 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&) {
         format_clock(out, seg.end);
         out.append("</title></rect>");
     }
+    for m in markers {
+        if m.day_start != day.day_start { continue; }
+        var off = m.ts - day.day_start;
+        if off < 0 { off = 0; }
+        if off > len { off = len; }
+        let tx = x0 + off * w / len;
+        out.append("<line x1='");
+        format(out, tx);
+        out.append("' y1='");
+        format(out, y - 2);
+        out.append("' x2='");
+        format(out, tx);
+        out.append("' y2='");
+        format(out, y + h + 2);
+        out.append("' stroke='#8e24aa' stroke-width='2'><title>Distraction ");
+        format_clock(out, m.ts);
+        out.append("</title></line>");
+    }
     for tick in 5 {
         let hour = tick * 6;
         let tx = x0 + hour * w / 24;
@@ -561,6 +593,33 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&) {
     out.append("</svg>");
 }
 
+fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
+                      markers: Marker[>..]&) -> DetailRow[>..] {
+    var rows: DetailRow[>..] = [];
+    for seg in segments {
+        if seg.day_start != day.day_start { continue; }
+        rows.push(DetailRow {
+            start:       seg.start,
+            end:         seg.end,
+            kind:        seg.kind,
+            distraction: false,
+            source:      seg.source,
+        });
+    }
+    for m in markers {
+        if m.day_start != day.day_start { continue; }
+        rows.push(DetailRow {
+            start:       m.ts,
+            end:         m.ts,
+            kind:        SpanKind.Work,
+            distraction: true,
+            source:      m.source,
+        });
+    }
+    sort(rows) { a, b => a.start < b.start };
+    return rows;
+}
+
 fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, markers: Marker[>..]&) {
     out.append("<section class='card'><h3>");
     format_date(out, day.day_start);
@@ -573,46 +632,36 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
     out.append(" pauses · ");
     format_int(out, day.distractions, 10, 0, ' ');
     out.append(" distractions</span></h3>");
-    render_timeline(out, day, segments);
+    render_timeline(out, day, segments, markers);
 
     out.append("<table><thead><tr><th>Start</th><th>End</th><th>Kind</th><th>Source</th><th class='num'>Duration</th></tr></thead><tbody>");
-    var count = 0;
-    for seg in segments {
-        if seg.day_start != day.day_start { continue; }
-        count += 1;
-        out.append("<tr><td>");
-        format_clock(out, seg.start);
-        out.append("</td><td>");
-        format_clock(out, seg.end);
-        out.append("</td><td><span class='dot ");
-        out.append(span_kind_class(seg.kind));
-        out.append("'></span>");
-        out.append(span_kind_name(seg.kind));
-        out.append("</td><td>");
-        html_escape(out, model::source_name(seg.source));
-        out.append("</td><td class='num'>");
-        format_duration(out, seg.end - seg.start);
-        out.append("</td></tr>");
-    }
-    if count == 0 {
+    let rows = build_detail_rows(day, segments, markers);
+    if rows.len == 0 {
         out.append("<tr><td colspan='5' class='empty'>No tracked spans</td></tr>");
+    } else {
+        for row in rows {
+            out.append("<tr><td>");
+            format_clock(out, row.start);
+            out.append("</td><td>");
+            format_clock(out, row.end);
+            if row.distraction {
+                out.append("</td><td><span class='dot distraction'></span>Distraction</td><td>");
+                html_escape(out, model::source_name(row.source));
+                out.append("</td><td class='num'>instant</td></tr>");
+            } else {
+                out.append("</td><td><span class='dot ");
+                out.append(span_kind_class(row.kind));
+                out.append("'></span>");
+                out.append(span_kind_name(row.kind));
+                out.append("</td><td>");
+                html_escape(out, model::source_name(row.source));
+                out.append("</td><td class='num'>");
+                format_duration(out, row.end - row.start);
+                out.append("</td></tr>");
+            }
+        }
     }
     out.append("</tbody></table>");
-
-    var marker_count = 0;
-    for m in markers {
-        if m.day_start == day.day_start { marker_count += 1; }
-    }
-    if marker_count > 0 {
-        out.append("<div class='markers'><strong>Distractions:</strong> ");
-        for m in markers {
-            if m.day_start != day.day_start { continue; }
-            out.append("<span>");
-            format_clock(out, m.ts);
-            out.append("</span>");
-        }
-        out.append("</div>");
-    }
     out.append("</section>");
 }
 
@@ -644,7 +693,7 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
     out.append("</section>\n");
 
     out.append("<section class='card'><h2>Work vs Interruption Time</h2>");
-    out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch pause'></span>Pauses</span></div>");
+    out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch pause'></span>Pauses</span><span><span class='swatch distraction'></span>Distractions</span></div>");
     render_daily_chart(out, days);
     out.append("</section>\n");
 

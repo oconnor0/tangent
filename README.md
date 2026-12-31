@@ -138,8 +138,10 @@ The generated HTML has:
 - A per-day table: date, work, interruptions, pauses, tracked total, work
   share, and distraction count.
 - A stacked bar chart comparing work, interruption and pause time per day.
-- Per-day detail: a 24-hour timeline and a table of each work/interruption/pause
-  span, plus the timestamps of distractions.
+- Per-day detail: a 24-hour timeline (with vertical purple lines marking
+  distractions) and a table of each work/interruption/pause span plus
+  distraction rows (duration `instant`) sorted into the timeline between the
+  spans they distract from.
 
 ## Headless testing
 
@@ -244,4 +246,4 @@ rcedit-x64.exe tangent-windows-x64.exe --set-icon assets\tangent.ico
 
 ## License
 
-Licensed under the LGPL, see `COPYING`.
+Licensed under the Blue Oak Model License 1.0.0, see `COPYING`.

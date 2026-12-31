@@ -101,8 +101,17 @@ fn check_main_day_html() {
     has_text(html, "09:00:00", "segment start time");
     has_text(html, "11:00:00", "segment end time");
     has_text(html, "<span class='dot interruption'></span>Interruption", "interruption row");
-    has_text(html, "Distractions:", "distraction marker list");
+    has_text(html, "<span class='dot distraction'></span>Distraction", "distraction row");
+    has_text(html, "<td class='num'>instant</td>", "distraction duration cell");
+    has_text(html, "<title>Distraction 09:10:00</title>", "distraction timeline marker");
+    has_text(html, "stroke='#8e24aa'", "distraction marker color");
+    has_text(html, "3 dist", "daily chart distraction label");
     has_text(html, "09:10:00", "distraction time");
+    let work_pos = find(html, "<span class='dot work'></span>Work");
+    let dist_pos = find(html, "<span class='dot distraction'></span>Distraction");
+    let int_pos = find(html, "<span class='dot interruption'></span>Interruption");
+    testutil::check(work_pos >= 0 && dist_pos > work_pos && int_pos > dist_pos,
+                    "distraction row appears between the work and interruption rows");
 
     let filtered_path = with_suffix(base, "-filtered.html");
     testutil::check(summary::generate_file(path, filtered_path, "2099-01-01", day0 + 40000, false),
