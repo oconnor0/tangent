@@ -19,11 +19,17 @@ try {
         $out = & goose build $_.FullName -o $exe 2>&1
         $rc = $LASTEXITCODE
         $out | Write-Host
-        if ($rc -ne 0) { Fail "goose build $name failed with exit code $rc" }
+        if ($rc -ne 0) {
+            $out | ForEach-Object { Write-Host "::error::$_" }
+            Fail "goose build $name failed with exit code $rc"
+        }
         $out = & $exe 2>&1
         $rc = $LASTEXITCODE
         $out | Write-Host
-        if ($rc -ne 0) { Fail "$name failed with exit code $rc" }
+        if ($rc -ne 0) {
+            $out | ForEach-Object { Write-Host "::error::$_" }
+            Fail "$name failed with exit code $rc"
+        }
     }
 
     Write-Host "== headless daemon smoke"
