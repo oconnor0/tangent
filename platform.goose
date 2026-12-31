@@ -35,7 +35,8 @@ let TRAY_PAUSED:      i32 = 2;
 let TRAY_IDLE:        i32 = 3;
 let TRAY_DISTRACTION: i32 = 4;
 
-let TRAY_FLASH_SECONDS: i64 = 3;
+let TRAY_FLASH_SECONDS:  i64 = 3;
+let TRAY_NOTICE_SECONDS: i64 = 2;
 
 let SHAPE_DASH = 0;
 let SHAPE_PLAY = 1;

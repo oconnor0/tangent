@@ -660,9 +660,9 @@ enum {
     X11_MENU_PAUSE = 3,
     X11_MENU_RESUME = 4,
     X11_MENU_IDLE = 5,
-    X11_MENU_INSTALL = 6,
-    X11_MENU_STATUS = 7,
-    X11_MENU_SHOW_HTML = 8,
+    X11_MENU_STATUS = 6,
+    X11_MENU_SHOW_HTML = 7,
+    X11_MENU_INSTALL = 8,
     X11_MENU_QUIT = 9,
     X11_MENU_COUNT = 10
 };
@@ -679,9 +679,9 @@ static const X11MenuItem X11_MENU_ITEMS[X11_MENU_COUNT] = {
     {"Pause (&E)", "Super+Shift+E"},
     {"Resume (&R)", "Super+Shift+R"},
     {"Idle (&D)", "Super+Shift+D"},
-    {"", ""},
     {"&Status", ""},
     {"Show &HTML", ""},
+    {"", ""},
     {"E&xit", ""}
 };
 
@@ -742,7 +742,7 @@ static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int ho
         }
     }
     XSetForeground(dpy, gc, BlackPixel(dpy, screen));
-    const int sep_rows[3] = {X11_MENU_HEADER, X11_MENU_IDLE, X11_MENU_SHOW_HTML};
+    const int sep_rows[3] = {X11_MENU_HEADER, X11_MENU_IDLE, X11_MENU_INSTALL};
     for (int k = 0; k < 3; k++) {
         int sy = X11_MENU_PAD + (sep_rows[k] + 1) * X11_MENU_ITEM_H;
         XDrawLine(dpy, menu, gc, 4, sy, w - 4, sy);
@@ -1381,11 +1381,11 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                              L"Resume (&R)\tSuper+Shift+R");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_IDLE,
                              L"Idle (&D)\tSuper+Shift+D");
-                AppendMenuW(menu, MF_STRING, WIN_MENU_INSTALL,
-                             g_install_state ? L"Uninstall (&I)" : L"Install (&I)");
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
                 AppendMenuW(menu, MF_STRING, WIN_MENU_STATUS, L"&Status");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_SHOW_HTML, L"Show &HTML");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_INSTALL,
+                             g_install_state ? L"Uninstall (&I)" : L"Install (&I)");
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
                 AppendMenuW(menu, MF_STRING, WIN_MENU_QUIT, L"E&xit");
                 POINT pt;
@@ -1549,20 +1549,58 @@ static int win_detect_install_state(void) {
     return _wcsicmp(self, installed) == 0 ? 1 : 0;
 }
 
+static bool win_install_dir(wchar_t *dir, size_t cap) {
+    wchar_t local[4096];
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, 4096);
+    if (n == 0 || n >= 4096) return false;
+    _snwprintf(dir, cap - 1, L"%ls\\Programs\\Tangent", local);
+    dir[cap - 1] = 0;
+    return true;
+}
+
+/* Best-effort removal of old tangent*.exe copies in the install directory.
+   keep1/keep2 are absolute paths to leave alone (the running exe and the
+   active Run target). */
+static void win_cleanup_install_dir(const wchar_t *keep1, const wchar_t *keep2) {
+    wchar_t dir[4096];
+    if (!win_install_dir(dir, 4096)) return;
+    wchar_t pattern[4096];
+    _snwprintf(pattern, 4095, L"%ls\\tangent*.exe", dir);
+    pattern[4095] = 0;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        wchar_t full[4096];
+        _snwprintf(full, 4095, L"%ls\\%ls", dir, fd.cFileName);
+        full[4095] = 0;
+        if ((keep1 && _wcsicmp(full, keep1) == 0) ||
+            (keep2 && _wcsicmp(full, keep2) == 0)) {
+            continue;
+        }
+        if (!DeleteFileW(full)) {
+            DWORD err = GetLastError();
+            if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND) {
+                (void)MoveFileExW(full, NULL, MOVEFILE_DELAY_UNTIL_REBOOT);
+            }
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
 int32_t it_platform_install_autostart(void) {
     wchar_t self[4096];
     if (!win_get_self_path(self, 4096)) return -1;
-    wchar_t old[4096];
-    bool had_old = win_reg_get_install(old, 4096);
-    wchar_t local[4096];
-    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, 4096);
-    if (n == 0 || n >= 4096) return -1;
-    wchar_t programs[4096], dir[4096], target[4096];
-    _snwprintf(programs, 4095, L"%ls\\Programs", local);
-    programs[4095] = 0;
-    CreateDirectoryW(programs, NULL);
-    _snwprintf(dir, 4095, L"%ls\\Programs\\Tangent", local);
-    dir[4095] = 0;
+    wchar_t dir[4096], parent[4096], target[4096];
+    if (!win_install_dir(dir, 4096)) return -1;
+    wcsncpy(parent, dir, 4095);
+    parent[4095] = 0;
+    wchar_t *slash = wcsrchr(parent, L'\\');
+    if (slash) {
+        *slash = 0;
+        CreateDirectoryW(parent, NULL);
+    }
     CreateDirectoryW(dir, NULL);
     _snwprintf(target, 4095, L"%ls\\tangent.exe", dir);
     target[4095] = 0;
@@ -1578,9 +1616,7 @@ int32_t it_platform_install_autostart(void) {
         }
     }
     if (!win_reg_set_install(target)) return -1;
-    if (had_old && _wcsicmp(old, self) != 0 && _wcsicmp(old, target) != 0) {
-        (void)DeleteFileW(old);
-    }
+    win_cleanup_install_dir(self, target);
     g_install_state = 1;
     return 0;
 }
@@ -1597,6 +1633,10 @@ int32_t it_platform_uninstall_autostart(void) {
                     (unsigned long)err);
         }
     }
+    wchar_t self[4096];
+    if (win_get_self_path(self, 4096)) {
+        win_cleanup_install_dir(self, NULL);
+    }
     g_install_state = 0;
     return 0;
 }
@@ -1605,6 +1645,14 @@ static int32_t win_init(bool headless) {
     (void)headless;
     g_caps = 0;
     g_install_state = win_detect_install_state();
+    {
+        wchar_t self_path[4096], active[4096];
+        bool have_self = win_get_self_path(self_path, 4096);
+        bool have_active = win_reg_get_install(active, 4096);
+        if (have_self) {
+            win_cleanup_install_dir(self_path, have_active ? active : NULL);
+        }
+    }
     /* Tray app: detach from a console window if one was opened for us. */
     FreeConsole();
     HINSTANCE inst = GetModuleHandleW(NULL);

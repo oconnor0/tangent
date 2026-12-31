@@ -42,15 +42,18 @@ hooks.
   `Idle`, `Distracted`) on the left and its elapsed duration on the right, then
   action items for Distraction, Interruption, Pause, Resume and Idle (underlined
   accelerator letters, with the `Super+Shift+...` hotkey right-aligned), then
-  **Install** or **Uninstall** (also underlined `I`; only one is shown), **Status**,
-  **Show HTML**, and **Exit**. Typing a menu accelerator while the menu is open
-  activates that item; `Escape` dismisses the menu.
+  **Status**, **Show HTML**, **Install** or **Uninstall** (also underlined `I`;
+  only one is shown), and **Exit**. Typing a menu accelerator while the menu is
+  open activates that item; `Escape` dismisses the menu.
 - **Install** copies the running executable to a per-user location and enables
   start-at-login: `$HOME/.local/bin/tangent` plus
   `$XDG_CONFIG_HOME/autostart/tangent.desktop` on Linux, or
   `%LOCALAPPDATA%\Programs\Tangent\tangent.exe` plus the per-user
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry on Windows.
-  **Uninstall** removes the startup entry and the installed copy.
+  **Uninstall** removes the startup entry and the installed copy. Install and
+  uninstall report their result with a brief tray-icon change (about 2 seconds)
+  instead of a popup dialog; old copies in the Windows install directory are
+  cleaned up best-effort.
 - The tray icon shows the current state, using the same colors as the HTML
   report and a consistent white glyph:
 

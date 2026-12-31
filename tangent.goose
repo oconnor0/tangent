@@ -73,6 +73,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
 
     var iterations:  i64 = 0;
     var flash_until: i64 = 0;
+    var flash_state: i32 = platform::TRAY_DISTRACTION;
     var abrupt = false;
     loop {
         if opts.has_ticks && iterations >= opts.ticks { break; }
@@ -81,6 +82,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
         let ts = app::current_ts();
         if ev == platform::EV_DISTRACTION {
             if app::emit(t, data_path, model::Kind.Distraction, model::Source.Hotkey, ts) {
+                flash_state = platform::TRAY_DISTRACTION;
                 flash_until = ts + platform::TRAY_FLASH_SECONDS;
             }
         } else if ev == platform::EV_INTERRUPTION {
@@ -93,16 +95,22 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
             let _ = app::emit(t, data_path, model::Kind.Idle, model::Source.Hotkey, ts);
         } else if ev == platform::EV_INSTALL {
             if platform::it_platform_install_autostart() == 0 {
-                platform::it_platform_show_status("Installed Tangent to start at login.");
+                let _ = platform::set_tray_state(platform::TRAY_DISTRACTION);
+                flash_state = platform::TRAY_DISTRACTION;
             } else {
-                platform::it_platform_show_status("Could not install Tangent to start at login.");
+                let _ = platform::set_tray_state(platform::TRAY_INTERRUPTED);
+                flash_state = platform::TRAY_INTERRUPTED;
             }
+            flash_until = ts + platform::TRAY_NOTICE_SECONDS;
         } else if ev == platform::EV_UNINSTALL {
             if platform::it_platform_uninstall_autostart() == 0 {
-                platform::it_platform_show_status("Removed Tangent from startup.");
+                let _ = platform::set_tray_state(platform::TRAY_DISTRACTION);
+                flash_state = platform::TRAY_DISTRACTION;
             } else {
-                platform::it_platform_show_status("Could not remove Tangent from startup.");
+                let _ = platform::set_tray_state(platform::TRAY_INTERRUPTED);
+                flash_state = platform::TRAY_INTERRUPTED;
             }
+            flash_until = ts + platform::TRAY_NOTICE_SECONDS;
         } else if ev == platform::EV_LOCK {
             let _ = app::emit(t, data_path, model::Kind.Lock, model::Source.Lock, ts);
         } else if ev == platform::EV_UNLOCK {
@@ -128,7 +136,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
             abrupt = true;
             break;
         }
-        if flash_until > 0 && platform::tray_state() != platform::TRAY_DISTRACTION {
+        if flash_until > 0 && platform::tray_state() != flash_state {
             flash_until = 0;
         }
         if flash_until > 0 && ts >= flash_until {
