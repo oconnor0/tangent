@@ -122,6 +122,88 @@ fn push_span(segments: Segment[>..]&, days: DaySummary[>..]&, start: i64, end: i
     }
 }
 
+let BRIEF_STATE_SECONDS: i64 = 5;
+
+fn parse_events(text: const u8[:]) -> model::Event[>..] {
+    var events: model::Event[>..] = [];
+    for line in split(text, '\n') {
+        let ev, ok = model::parse_event_line(line);
+        if ok { events.push(ev); }
+    }
+    return events;
+}
+
+fn collapsible_state_event(kind: model::Kind) -> bool {
+    return kind == model::Kind.Pause || kind == model::Kind.Interruption ||
+           kind == model::Kind.Resume;
+}
+
+// Drop the entry event of a user state that is left again within
+// BRIEF_STATE_SECONDS. The following event is then interpreted from the
+// previous state: e.g. paused -> interruption (2s) -> resume collapses to
+// paused continuing until the resume.
+fn collapse_brief_states(events: model::Event[>..]) -> model::Event[>..] {
+    var drop:         u8[>..]            = [];
+    var entry_idx:    i64[>..]           = [];
+    var entry_ts:     i64[>..]           = [];
+    var entry_kind:   model::Kind[>..]   = [];
+    var entry_source: model::Source[>..] = [];
+    var phase = model::Phase.Idle;
+    var since: i64 = 0;
+    var i:     i64 = 0;
+    while i < events.len {
+        let ev = events[i];
+        drop.push(0);
+        var next_phase = phase;
+        if ev.kind == model::Kind.Start {
+            next_phase = model::Phase.Working;
+        } else if ev.kind == model::Kind.Interruption {
+            if phase != model::Phase.Interrupted { next_phase = model::Phase.Interrupted; }
+        } else if ev.kind == model::Kind.Pause {
+            if phase != model::Phase.Paused { next_phase = model::Phase.Paused; }
+        } else if ev.kind == model::Kind.Resume {
+            if phase == model::Phase.Paused || phase == model::Phase.Interrupted ||
+               (phase == model::Phase.Idle && since > 0) {
+                next_phase = model::Phase.Working;
+            }
+        } else if ev.kind == model::Kind.Idle || ev.kind == model::Kind.Shutdown ||
+                   ev.kind == model::Kind.Logoff || ev.kind == model::Kind.Stop {
+            next_phase = model::Phase.Idle;
+        }
+        if next_phase != phase {
+            entry_idx.push(i);
+            entry_ts.push(ev.ts);
+            entry_kind.push(ev.kind);
+            entry_source.push(ev.source);
+            phase = next_phase;
+            since = ev.ts;
+        } else if ev.kind == model::Kind.Idle {
+            since = ev.ts;
+        }
+        i += 1;
+    }
+
+    var e: i64 = 0;
+    while e + 1 < entry_ts.len {
+        let duration = entry_ts[e + 1] - entry_ts[e];
+        let is_user = entry_source[e] == model::Source.Hotkey ||
+                       entry_source[e] == model::Source.Tray;
+        if is_user && collapsible_state_event(entry_kind[e]) &&
+           duration >= 0 && duration < BRIEF_STATE_SECONDS {
+            drop[entry_idx[e]] = 1;
+        }
+        e += 1;
+    }
+
+    var out: model::Event[>..] = [];
+    var k:   i64               = 0;
+    while k < events.len {
+        if drop[k] == 0 { out.push(events[k]); }
+        k += 1;
+    }
+    return out;
+}
+
 // Walk the event log and produce work/interruption/pause segments, instant
 // distraction markers and the per-day day table. Returns the phase and the
 // start time of the phase open at the end of the log.
@@ -145,10 +227,8 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
         }
     }
 
-    let lines = split(text, '\n');
-    for line in lines {
-        let ev, ok = model::parse_event_line(line);
-        if !ok { continue; }
+    let events = collapse_brief_states(parse_events(text));
+    for ev in events {
         let day_index = ensure_day(days, platform::local_day_start(ev.ts));
         days[day_index].events += 1;
         match ev.kind {

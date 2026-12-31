@@ -42,6 +42,32 @@ fn check_escape() {
     testutil::check(esc == "&lt;a&amp;b&gt;&quot;&#39;", "html_escape escapes markup characters");
 }
 
+fn check_brief_state_collapse() {
+    let day0: i64 = 1767225600;
+    let base = testutil::temp_path("summary-brief");
+    let path = with_suffix(base, ".jsonl");
+    let _ = delete_file(path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, day0 + 3600);
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, day0 + 3610);
+    add(text, t, model::Kind.Interruption, model::Source.Hotkey, day0 + 3620);
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 3622);
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, day0 + 3630);
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 3632);
+    add(text, t, model::Kind.Stop, model::Source.Cli, day0 + 3640);
+    testutil::check(model::append_log(path, text), "write brief state log");
+    let day, found = summary::today_summary(path, day0 + 3650, false);
+    testutil::check(found, "brief state day found");
+    testutil::check_eq_i64(day.work, 28, "brief states do not split work");
+    testutil::check_eq_i64(day.work_stretches, 2, "work keeps two real stretches");
+    testutil::check_eq_i64(day.pause, 12, "pause absorbs the brief interruption");
+    testutil::check_eq_i64(day.pause_events, 1, "brief pause is not counted");
+    testutil::check_eq_i64(day.interruption, 0, "brief interruption is collapsed");
+    testutil::check_eq_i64(day.interruption_events, 0, "brief interruption event is collapsed");
+    let _ = delete_file(path);
+}
+
 fn check_version_link() {
     var tagged: u8[>..] = [];
     summary::format_version(tagged, "v7", "v7 (ab12de)");
@@ -266,6 +292,7 @@ fn check_idle_transition() {
 fn main() {
     check_escape();
     check_version_link();
+    check_brief_state_collapse();
     check_summary_path();
     check_main_day_html();
     check_day_split();

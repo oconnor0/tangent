@@ -191,6 +191,13 @@ span should be extended to the current time.
 - If the daemon is still running, `summary` extends the currently open span to
   the current time. If it crashed, the next `start` closes the stale span at the
   last recorded event rather than counting downtime.
+- Brief hotkey/menu states are collapsed in summary analysis: if a pause,
+  interruption or resume-to-work state lasts less than 5 seconds
+  (`summary::BRIEF_STATE_SECONDS`), its entry event is ignored and the previous
+  state continues until the next event. For example,
+  `paused → interruption (2s) → resume` keeps the pause running until the
+  resume. System transitions (lock/unlock/shutdown) are not collapsed. The raw
+  JSONL log still records the original events.
 
 The generated HTML has:
 
