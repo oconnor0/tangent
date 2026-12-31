@@ -315,9 +315,9 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         if x > cx { adx = x - cx; }
         let dy = y - body_cy;
         if adx * adx + dy * dy <= radius * radius { return true; }
-        // tiny triangle stem on top, pointing up
+        // tiny triangle leaf on top, pointing down into the body
         if y >= gy0 && y <= gy0 + stem_h - 1 {
-            let span = y - gy0;
+            let span = (gy0 + stem_h - 1) - y;
             if adx <= span { return true; }
         }
         return false;

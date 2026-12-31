@@ -68,7 +68,7 @@ hooks.
   | Paused | blue `#1565c0` | pause bars |
   | Distraction | purple `#8e24aa` | ellipsis (three square dots) flash for 3 seconds, then back to the underlying state |
   | Idle | blue-gray `#546e7a` | dash |
-  | Tomato | red `#c62828` | white circle with a tiny upward-pointing triangle on top, 25-minute timer |
+  | Tomato | red `#c62828` | white circle with a tiny downward-pointing triangle leaf on top, 25-minute timer |
   | Tomato done | green `#2e7d32` | white checkmark flash for 5 seconds |
   | Install notice | teal `#00695c` | flipped eject arrow (down triangle over bar) for 3 seconds |
   | Uninstall notice | slate `#455a64` | eject arrow (up triangle over bar) for 3 seconds |
