@@ -39,6 +39,10 @@ hooks.
 
   The backgrounds were chosen so every glyph can be white with at least 5:1
   contrast. The HTML interruption color uses the same `#c2410c`.
+- All symbols come from one shared pixel mask (`tray_shape_pixel()` in
+  `native.c`), so the X11 and Windows renderers draw the same geometry. In the
+  27x22 X11 tray slot, the play triangle, stop square and pause bars are all
+  16 px tall; the stop square is 16x16 and the pause bars are two 5x16 bars.
 - **Show HTML** generates `summary.html` beside the data file and opens it in
   the default browser (`xdg-open` on Linux, `ShellExecuteW` on Windows).
 - Auto pause when the screen is locked, auto resume when it is unlocked:
@@ -198,7 +202,9 @@ docked at 27x22. Live screenshots of the tray slot confirmed the status icons:
 green `#2e7d32` with the white play triangle while working, purple `#8e24aa`
 with the white diamond flash on a synthetic `q` event returning to green after
 about 3 seconds, orange `#c2410c` with the white stop square on `w`, blue
-`#1565c0` with the white pause bars on `e`, and green again on `r`. A synthetic
+`#1565c0` with the white pause bars on `e`, and green again on `r`. The pixel
+captures matched the shared mask geometry: 16 px symbol height, a 16x16 stop
+square, two 5x16 pause bars, and symmetric triangle/diamond glyphs. A synthetic
 right click opened the 180x92 context menu (`Status`, `Show HTML`, `Quit`);
 selecting `Quit` exited cleanly. The live `Status` / `Show HTML` menu actions
 and the Windows runtime were not driven by the automated headless suite.

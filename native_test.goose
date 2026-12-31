@@ -116,10 +116,75 @@ fn check_headless_lifecycle() {
     testutil::check(platform::it_platform_poll() == platform::EV_NONE, "shutdown leaves poll empty");
 }
 
+fn shape_height(state: i32, w: i32, h: i32) -> i64 {
+    var top:    i64 = h;
+    var bottom: i64 = -1;
+    for y in h {
+        for x in w {
+            if platform::it_platform_shape_pixel(state, x, y, w, h) {
+                if y < top { top = y; }
+                if y > bottom { bottom = y; }
+            }
+        }
+    }
+    if bottom < top { return 0; }
+    return bottom - top + 1;
+}
+
+fn check_shape_geometry() {
+    let states = [
+        platform::TRAY_WORKING,
+        platform::TRAY_INTERRUPTED,
+        platform::TRAY_PAUSED,
+        platform::TRAY_DISTRACTION,
+    ];
+    for st in states {
+        testutil::check_eq_i64(shape_height(st, 27, 22), 16, "X11 symbol height is 16 of 22");
+        testutil::check_eq_i64(shape_height(st, 32, 32), 24, "Windows symbol height is 24 of 32");
+        for y in 22 {
+            for x in 27 {
+                let p = platform::it_platform_shape_pixel(st, x, y, 27, 22);
+                let mirrored_v = platform::it_platform_shape_pixel(st, x, 21 - y, 27, 22);
+                testutil::check(p == mirrored_v, "X11 symbol is vertically symmetric");
+            }
+        }
+    }
+    for st in [platform::TRAY_PAUSED, platform::TRAY_DISTRACTION] {
+        for y in 22 {
+            for x in 27 {
+                let p = platform::it_platform_shape_pixel(st, x, y, 27, 22);
+                let mirrored_h = platform::it_platform_shape_pixel(st, 26 - x, y, 27, 22);
+                testutil::check(p == mirrored_h, "X11 symbol is horizontally symmetric");
+            }
+        }
+    }
+    // Stop square: 16x16 in the 27x22 slot (was too small before).
+    var stop_count: i64 = 0;
+    for y in 22 {
+        for x in 27 {
+            if platform::it_platform_shape_pixel(platform::TRAY_INTERRUPTED, x, y, 27, 22) {
+                stop_count += 1;
+            }
+        }
+    }
+    testutil::check_eq_i64(stop_count, 256, "stop square is 16x16");
+    // Pause bars: two 5x16 bars = 160 white pixels, not thin.
+    var pause_count: i64 = 0;
+    for y in 22 {
+        for x in 27 {
+            if platform::it_platform_shape_pixel(platform::TRAY_PAUSED, x, y, 27, 22) {
+                pause_count += 1;
+            }
+        }
+    }
+    testutil::check_eq_i64(pause_count, 160, "pause bars are two 5x16 bars");
+}
+
 fn main() {
     check_time();
     check_process_and_platform();
     check_default_path_and_dirs();
+    check_shape_geometry();
     check_headless_lifecycle();
     print("native_test: ok (", testutil::check_count, " checks)");
 }

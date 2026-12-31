@@ -22,11 +22,11 @@ let CAP_TRAY = 1;
 let CAP_HOTKEYS = 2;
 let CAP_LOCK = 4;
 
-let TRAY_WORKING = 0;
-let TRAY_INTERRUPTED = 1;
-let TRAY_PAUSED = 2;
-let TRAY_IDLE = 3;
-let TRAY_DISTRACTION = 4;
+let TRAY_WORKING:     i32 = 0;
+let TRAY_INTERRUPTED: i32 = 1;
+let TRAY_PAUSED:      i32 = 2;
+let TRAY_IDLE:        i32 = 3;
+let TRAY_DISTRACTION: i32 = 4;
 
 extern fn it_platform_init(headless: bool, data_path: const u8[:]) -> i32 = "it_platform_init";
 extern fn it_platform_shutdown() = "it_platform_shutdown";
@@ -46,6 +46,7 @@ extern fn it_platform_open_file(path: const u8[:]) -> i32 = "it_platform_open_fi
 extern fn it_platform_set_tray_state(state: i32) -> i32 = "it_platform_set_tray_state";
 extern fn it_platform_flash_tray() -> i32 = "it_platform_flash_tray";
 extern fn it_platform_tray_state() -> i32 = "it_platform_tray_state";
+extern fn it_platform_shape_pixel(state: i64, x: i64, y: i64, w: i64, h: i64) -> bool = "it_platform_shape_pixel";
 
 fn local_date(ts: i64) -> u8[>..] {
     var out: u8[>..] = [];

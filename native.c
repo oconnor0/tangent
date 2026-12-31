@@ -143,6 +143,89 @@ static int tray_display_state(void) {
     return tray_flash_active() ? IT_TRAY_DISTRACTION : g_tray_state;
 }
 
+/* Shapes shared by the X11 and Windows tray renderers. */
+enum {
+    IT_SHAPE_DASH = 0,
+    IT_SHAPE_PLAY = 1,
+    IT_SHAPE_BARS = 2,
+    IT_SHAPE_STOP = 3,
+    IT_SHAPE_DIAMOND = 4
+};
+
+static int tray_shape_for_state(int state) {
+    if (state == IT_TRAY_WORKING) return IT_SHAPE_PLAY;
+    if (state == IT_TRAY_INTERRUPTED) return IT_SHAPE_STOP;
+    if (state == IT_TRAY_PAUSED) return IT_SHAPE_BARS;
+    if (state == IT_TRAY_DISTRACTION) return IT_SHAPE_DIAMOND;
+    return IT_SHAPE_DASH;
+}
+
+/* Whether the glyph covers pixel (x, y) in a w x h icon. Both renderers use
+   this exact test so Linux and Windows shapes match pixel for pixel at the
+   same size; the glyph is laid out in a centered square of side min(w, h). */
+static bool tray_shape_pixel(int shape, int x, int y, int w, int h) {
+    int s = w < h ? w : h;
+    if (s < 4) s = 4;
+    int pad = s / 7;
+    if (pad < 2) pad = 2;
+    int glyph_h = s - 2 * pad;
+    if (glyph_h < 4) glyph_h = 4;
+    int gy0 = (h - glyph_h) / 2;
+    int gy1 = gy0 + glyph_h - 1;
+    int cx = w / 2;
+
+    if (shape == IT_SHAPE_PLAY) {
+        if (y < gy0 || y > gy1) return false;
+        int ed = y - gy0;
+        if (gy1 - y < ed) ed = gy1 - y;
+        int max_ed = (glyph_h - 1) / 2;
+        if (max_ed < 1) max_ed = 1;
+        int width_px = s * 64 / 100 + 1;
+        if (width_px < 3) width_px = 3;
+        if ((w - width_px) & 1) width_px -= 1;
+        int left = (w - width_px) / 2;
+        int span = (width_px - 1) * ed / max_ed;
+        return x >= left && x <= left + span;
+    }
+    if (shape == IT_SHAPE_STOP) {
+        int side = glyph_h;
+        if (side < 4) side = 4;
+        int x0 = (w - side) / 2;
+        int y0 = gy0;
+        return x >= x0 && x < x0 + side && y >= y0 && y < y0 + side;
+    }
+    if (shape == IT_SHAPE_BARS) {
+        int bar_w = s * 23 / 100;
+        if (bar_w < 2) bar_w = 2;
+        int gap = bar_w;
+        if ((w - (2 * bar_w + gap)) & 1) {
+            if (gap > 2) gap -= 1;
+            else gap += 1;
+        }
+        int total = bar_w * 2 + gap;
+        int x0 = (w - total) / 2;
+        if (y < gy0 || y > gy1) return false;
+        if (x >= x0 && x < x0 + bar_w) return true;
+        if (x >= x0 + bar_w + gap && x < x0 + 2 * bar_w + gap) return true;
+        return false;
+    }
+    if (shape == IT_SHAPE_DIAMOND) {
+        if (y < gy0 || y > gy1) return false;
+        int ed = y - gy0;
+        if (gy1 - y < ed) ed = gy1 - y;
+        int adx = x > cx ? x - cx : cx - x;
+        return adx <= ed;
+    }
+    /* idle dash */
+    int dw = s * 52 / 100;
+    if (dw < 3) dw = 3;
+    int dh = (s * 18 + 50) / 100;
+    if (dh < 2) dh = 2;
+    int x0 = (w - dw) / 2;
+    int y0 = (h - dh) / 2;
+    return x >= x0 && x < x0 + dw && y >= y0 && y < y0 + dh;
+}
+
 /* --- data file helpers ------------------------------------------------- */
 
 static void make_one_dir(const char *p) {
@@ -399,58 +482,20 @@ static void x11_draw_tray(void) {
     XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, (unsigned)w, (unsigned)h);
     XSetForeground(g_dpy, g_tray_gc, fg);
 
-    if (state == IT_TRAY_WORKING) {
-        /* play triangle */
-        XPoint pts[3];
-        pts[0].x = (short)(w * 30 / 100);
-        pts[0].y = (short)(h * 22 / 100);
-        pts[1].x = (short)(w * 30 / 100);
-        pts[1].y = (short)(h * 78 / 100);
-        pts[2].x = (short)(w * 74 / 100);
-        pts[2].y = (short)(h / 2);
-        XFillPolygon(g_dpy, g_tray_window, g_tray_gc, pts, 3, Convex, CoordModeOrigin);
-    } else if (state == IT_TRAY_INTERRUPTED) {
-        /* stop square */
-        int sw = w * 46 / 100;
-        int sh = h * 46 / 100;
-        if (sw < 4) sw = 4;
-        if (sh < 4) sh = 4;
-        XFillRectangle(g_dpy, g_tray_window, g_tray_gc,
-                        (w - sw) / 2, (h - sh) / 2, (unsigned)sw, (unsigned)sh);
-    } else if (state == IT_TRAY_PAUSED) {
-        /* pause bars */
-        int bar_w = w / 5;
-        if (bar_w < 2) bar_w = 2;
-        int gap = bar_w;
-        int total = bar_w * 2 + gap;
-        int x0 = (w - total) / 2;
-        int y0 = h / 5;
-        int bar_h = h - y0 * 2;
-        if (bar_h < 4) bar_h = h;
-        XFillRectangle(g_dpy, g_tray_window, g_tray_gc, x0, y0,
-                        (unsigned)bar_w, (unsigned)bar_h);
-        XFillRectangle(g_dpy, g_tray_window, g_tray_gc, x0 + bar_w + gap, y0,
-                        (unsigned)bar_w, (unsigned)bar_h);
-    } else if (state == IT_TRAY_DISTRACTION) {
-        /* diamond spark */
-        XPoint pts[4];
-        pts[0].x = (short)(w / 2);
-        pts[0].y = (short)(h * 12 / 100);
-        pts[1].x = (short)(w * 86 / 100);
-        pts[1].y = (short)(h / 2);
-        pts[2].x = (short)(w / 2);
-        pts[2].y = (short)(h * 88 / 100);
-        pts[3].x = (short)(w * 14 / 100);
-        pts[3].y = (short)(h / 2);
-        XFillPolygon(g_dpy, g_tray_window, g_tray_gc, pts, 4, Convex, CoordModeOrigin);
-    } else {
-        /* idle dash */
-        int dash_w = w * 52 / 100;
-        int dash_h = h / 8;
-        if (dash_h < 2) dash_h = 2;
-        XFillRectangle(g_dpy, g_tray_window, g_tray_gc,
-                        (w - dash_w) / 2, (h - dash_h) / 2,
-                        (unsigned)dash_w, (unsigned)dash_h);
+    int shape = tray_shape_for_state(state);
+    for (int yy = 0; yy < h; yy++) {
+        int run_start = -1;
+        for (int xx = 0; xx <= w; xx++) {
+            bool on = xx < w && tray_shape_pixel(shape, xx, yy, w, h);
+            if (on && run_start < 0) {
+                run_start = xx;
+            } else if (!on && run_start >= 0) {
+                XFillRectangle(g_dpy, g_tray_window, g_tray_gc,
+                                (unsigned)run_start, (unsigned)yy,
+                                (unsigned)(xx - run_start), 1);
+                run_start = -1;
+            }
+        }
     }
     XFlush(g_dpy);
 }
@@ -1018,38 +1063,10 @@ static HICON win_make_state_icon(int state) {
     for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) px[y * W + x] = bg;
     }
-    if (state == IT_TRAY_WORKING) {
-        /* play triangle */
-        for (int y = 0; y < H; y++) {
-            for (int x = 9; x <= 24; x++) {
-                int dy = (24 - x) * 10 / 15;
-                if (y >= 16 - dy && y <= 16 + dy) px[y * W + x] = fg;
-            }
-        }
-    } else if (state == IT_TRAY_INTERRUPTED) {
-        /* stop square */
-        for (int y = 9; y <= 22; y++) {
-            for (int x = 9; x <= 22; x++) px[y * W + x] = fg;
-        }
-    } else if (state == IT_TRAY_PAUSED) {
-        /* pause bars */
-        for (int y = 7; y <= 24; y++) {
-            for (int x = 7; x <= 12; x++) px[y * W + x] = fg;
-            for (int x = 19; x <= 24; x++) px[y * W + x] = fg;
-        }
-    } else if (state == IT_TRAY_DISTRACTION) {
-        /* diamond spark */
-        for (int y = 0; y < H; y++) {
-            for (int x = 0; x < W; x++) {
-                int dx = x > 16 ? x - 16 : 16 - x;
-                int dy = y > 16 ? y - 16 : 16 - y;
-                if (dx + dy <= 11) px[y * W + x] = fg;
-            }
-        }
-    } else {
-        /* idle dash */
-        for (int y = 13; y <= 18; y++) {
-            for (int x = 7; x <= 24; x++) px[y * W + x] = fg;
+    int shape = tray_shape_for_state(state);
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            if (tray_shape_pixel(shape, x, y, W, H)) px[y * W + x] = fg;
         }
     }
 
@@ -1407,4 +1424,11 @@ int32_t it_platform_tray_state(void) {
 /* Test hook: queue an event as the native event source would. */
 void it_platform_inject_event(int32_t ev) {
     push_event((int)ev);
+}
+
+/* Test hook: the shared glyph mask used by both tray renderers. */
+bool it_platform_shape_pixel(int64_t state, int64_t x, int64_t y,
+                              int64_t w, int64_t h) {
+    return tray_shape_pixel(tray_shape_for_state((int)state),
+                             (int)x, (int)y, (int)w, (int)h);
 }
