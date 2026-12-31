@@ -103,6 +103,9 @@ static const int HOTKEY_EVENTS[5] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
 #define IT_COLOR_PAUSED_HEX "#1565c0"
 #define IT_COLOR_IDLE_HEX "#546e7a"
 #define IT_COLOR_DISTRACTION_HEX "#8e24aa"
+#define IT_COLOR_NOTICE_INSTALL_HEX "#00695c"
+#define IT_COLOR_NOTICE_UNINSTALL_HEX "#455a64"
+#define IT_COLOR_NOTICE_ERROR_HEX "#c62828"
 
 #define IT_TRAY_MASK_MAX 64
 static int g_tray_state = IT_TRAY_IDLE;
@@ -371,9 +374,9 @@ static const char *x11_state_color(int state) {
     if (state == IT_TRAY_PAUSED) return IT_COLOR_PAUSED_HEX;
     if (state == IT_TRAY_IDLE) return IT_COLOR_IDLE_HEX;
     if (state == IT_TRAY_DISTRACTION) return IT_COLOR_DISTRACTION_HEX;
-    if (state == IT_TRAY_NOTICE_INSTALL) return IT_COLOR_WORKING_HEX;
-    if (state == IT_TRAY_NOTICE_UNINSTALL) return IT_COLOR_IDLE_HEX;
-    if (state == IT_TRAY_NOTICE_ERROR) return IT_COLOR_INTERRUPTED_HEX;
+    if (state == IT_TRAY_NOTICE_INSTALL) return IT_COLOR_NOTICE_INSTALL_HEX;
+    if (state == IT_TRAY_NOTICE_UNINSTALL) return IT_COLOR_NOTICE_UNINSTALL_HEX;
+    if (state == IT_TRAY_NOTICE_ERROR) return IT_COLOR_NOTICE_ERROR_HEX;
     return IT_COLOR_WORKING_HEX;
 }
 
@@ -1256,9 +1259,9 @@ static HICON win_make_state_icon(int state) {
     else if (state == IT_TRAY_PAUSED) bg = 0xFF1565c0u;
     else if (state == IT_TRAY_IDLE) bg = 0xFF546e7au;
     else if (state == IT_TRAY_DISTRACTION) bg = 0xFF8e24aau;
-    else if (state == IT_TRAY_NOTICE_INSTALL) bg = 0xFF2e7d32u;
-    else if (state == IT_TRAY_NOTICE_UNINSTALL) bg = 0xFF546e7au;
-    else if (state == IT_TRAY_NOTICE_ERROR) bg = 0xFFc2410cu;
+    else if (state == IT_TRAY_NOTICE_INSTALL) bg = 0xFF00695cu;
+    else if (state == IT_TRAY_NOTICE_UNINSTALL) bg = 0xFF455a64u;
+    else if (state == IT_TRAY_NOTICE_ERROR) bg = 0xFFc62828u;
     else bg = 0xFF2e7d32u;
     const uint32_t fg = 0xFFFFFFFFu;
 
