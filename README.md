@@ -7,7 +7,7 @@ distractions, interruptions, pauses and resuming work, saves everything to a
 file, and generates a per-day HTML report with tables and graphs comparing work
 time against interruption time.
 
-It is written in [Goose](https://github.com/nickborko/goose) with a small C
+It is written in [Goose](https://github.com/aardappel/goose) with a small C
 sidecar (`native.c`) for the OS integration Goose's standard library does not
 provide: tray icon, global hotkeys, screen-lock detection, and shutdown/logoff
 hooks.
