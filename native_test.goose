@@ -115,6 +115,10 @@ fn check_headless_lifecycle() {
                     "set tray error notice");
     testutil::check(platform::tray_state() == platform::TRAY_NOTICE_ERROR,
                     "displayed tray error notice");
+    testutil::check(platform::set_tray_state(platform::TRAY_TOMATO) == 1,
+                    "set tray tomato");
+    testutil::check(platform::tray_state() == platform::TRAY_TOMATO,
+                    "displayed tray tomato");
     testutil::check(platform::set_tray_state(99) == 0, "invalid tray state rejected");
     testutil::check(platform::set_tray_state(platform::TRAY_WORKING) == 1,
                     "restore tray working");
@@ -183,6 +187,10 @@ fn check_shape_geometry() {
         testutil::check_eq_i64(shape_height(st, 27, 22), 16, "notice symbol height is 16 of 22");
         testutil::check_eq_i64(shape_height(st, 32, 32), 24, "notice symbol height is 24 of 32");
     }
+    testutil::check_eq_i64(shape_height(platform::TRAY_TOMATO, 27, 22), 16,
+                            "tomato symbol height is 16 of 22");
+    testutil::check_eq_i64(shape_height(platform::TRAY_TOMATO, 32, 32), 24,
+                            "tomato symbol height is 24 of 32");
     // Stop square: 16x16 in the 27x22 slot (was too small before).
     var stop_count: i64 = 0;
     for y in 22 {

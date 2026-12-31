@@ -22,9 +22,10 @@ hooks.
   - `Super+Shift+R` — resume work (ends the current interruption or pause, or
     begins work when the daemon starts idle)
   - `Super+Shift+D` — go idle (ends the current work and shows the gray dash)
+  - `Super+Shift+T` — start or stop a 25-minute tomato
 
-  All five are left-hand chords: hold left Super with the thumb, left Shift
-  with the pinky, and tap Q/W/E/R/D with the other fingers. (`S` was avoided
+  All six are left-hand chords: hold left Super with the thumb, left Shift
+  with the pinky, and tap Q/W/E/R/D/T with the other fingers. (`S` was avoided
   because Windows reserves `Win+Shift+S` for Snipping Tool.) On Windows each
   chord is registered independently; if `RegisterHotKey` fails for a chord
   (reserved by Windows or already claimed by another app), Tangent falls back
@@ -41,12 +42,12 @@ hooks.
   `sh build.sh` / `build.ps1` derive it from git; direct `goose run` uses `dev`.
 - Left click the tray icon for a status dialog; right click opens a context menu
   whose header shows the current state (`Working`, `Paused`, `Interrupted`,
-  `Idle`, `Distracted`) on the left and its elapsed duration on the right, then
-  action items for Distraction, Interruption, Pause, Resume and Idle (underlined
-  accelerator letters, with the `Super+Shift+...` hotkey right-aligned), then
-  **Status**, **Show HTML**, **Install** or **Uninstall** (also underlined `I`;
-  only one is shown), and **Exit**. Typing a menu accelerator while the menu is
-  open activates that item; `Escape` dismisses the menu.
+  `Idle`, `Distracted`, `Tomato`) on the left and its elapsed duration on the
+  right, then action items for Distraction, Interruption, Pause, Resume, Idle
+  and Start/Stop tomato (underlined accelerator letters, with the
+  `Super+Shift+...` hotkey right-aligned), then **Status**, **Show HTML**,
+  **Install** or **Uninstall**, and **Exit**. Typing a menu accelerator while
+  the menu is open activates that item; `Escape` dismisses the menu.
 - **Install** copies the running executable to a per-user location and enables
   start-at-login: `$HOME/.local/bin/tangent` plus
   `$XDG_CONFIG_HOME/autostart/tangent.desktop` on Linux, or
@@ -67,6 +68,7 @@ hooks.
   | Paused | blue `#1565c0` | pause bars |
   | Distraction | purple `#8e24aa` | ellipsis (three square dots) flash for 3 seconds, then back to the underlying state |
   | Idle | blue-gray `#546e7a` | dash |
+  | Tomato | red `#c62828` | tomato (white oval body with stem and leaf), 25-minute timer |
   | Install notice | teal `#00695c` | flipped eject arrow (down triangle over bar) for 3 seconds |
   | Uninstall notice | slate `#455a64` | eject arrow (up triangle over bar) for 3 seconds |
   | Error notice | red `#c62828` | exclamation mark for 3 seconds |
@@ -168,6 +170,13 @@ Events:
   idle it writes `start` and begins a new work span.
 - `idle` — end the current work/pause/interruption span and return to the idle
   gray-dash state.
+- `tomato_start` — begin a 25-minute tomato (`Super+Shift+T`; auto-resumes work
+  if idle/paused/interrupted).
+- `tomato_done` — written by the timer after 25 minutes of wall-clock time.
+  Counts as an uninterrupted tomato only if no pause, interruption or
+  distraction occurred while it was active.
+- `tomato_abandon` — the tomato was cancelled or ended by idle/stop/shutdown/logoff
+  before its timer completed.
 - `lock` / `unlock` — screen lock signals. A lock while working also appends a
   `pause` with source `lock`; unlocking then appends `resume` with source
   `unlock`. A manual pause is not auto-resumed by an unlock.
@@ -198,6 +207,11 @@ span should be extended to the current time.
   `paused → interruption (2s) → resume` keeps the pause running until the
   resume. System transitions (lock/unlock/shutdown) are not collapsed. The raw
   JSONL log still records the original events.
+- A tomato is a 25-minute wall-clock substate of Working. Pause, interruption
+  and distraction do not stop or abort the timer; they mark the tomato
+  interrupted. Idle/Stop/Shutdown/Logoff abandon it. Completed tomatoes are
+  counted on the local day of `tomato_done`. A strict variant that abandons a
+  tomato on pause/interruption is not the default.
 
 The generated HTML has:
 
@@ -205,14 +219,18 @@ The generated HTML has:
   share, distraction count, and idle time.
 - A **Daily Stats** table per day: work stretches, longest work stretch,
   average work stretch, longest pause, longest interruption, and longest idle.
+- A **Tomatoes** table per day: started, completed, uninterrupted, interrupted,
+  and abandoned counts, with per-day and overall totals.
 - A stacked bar chart comparing work, pause, interruption and idle time per
   day (most productive/intentional to least), with five narrow value columns
   (Work / Pause / Int / Dist / Idle) per day. Idle is the gray segment at the
-  end of each bar and is not part of tracked total or work share.
-- Per-day detail, newest day first: a 24-hour timeline (with gray idle spans
-  and purple distraction markers) and a table of each work/interruption/pause
-  span, idle span, and distraction row (duration `instant`) sorted into the
-  timeline between the spans they distract from.
+  end of each bar and is not part of tracked total or work share. Completed
+  tomatoes are overlaid as a centered red bar over the part of the day they
+  covered.
+- Per-day detail, newest day first: a 24-hour timeline (with gray idle spans,
+  red centered tomato bars and purple distraction markers) and a table of each
+  work/interruption/pause span, idle span, and distraction row (duration
+  `instant`) sorted into the timeline between the spans they distract from.
 
 ## Headless testing
 

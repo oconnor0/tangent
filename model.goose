@@ -20,6 +20,9 @@ enum Kind {
     Pause,
     Resume,
     Idle,
+    TomatoStart,
+    TomatoDone,
+    TomatoAbandon,
     Lock,
     Unlock,
     Shutdown,
@@ -34,6 +37,7 @@ enum Source {
     Lock,
     Unlock,
     System,
+    Timer,
     Cli,
     Signal,
     Recovery,
@@ -54,13 +58,19 @@ struct Event {
 }
 
 struct Tracker {
-    phase:         Phase,
-    since:         i64,
-    auto_paused:   bool,
-    distractions:  i64,
-    interruptions: i64,
-    pauses:        i64,
+    phase:              Phase,
+    since:              i64,
+    auto_paused:        bool,
+    distractions:       i64,
+    interruptions:      i64,
+    pauses:             i64,
+    tomato_active:      bool,
+    tomato_started:     i64,
+    tomato_deadline:    i64,
+    tomato_interrupted: bool,
 }
+
+let TOMATO_SECONDS: i64 = 1500;
 
 fn kind_name(k: Kind) -> const u8[:] {
     match k {
@@ -70,6 +80,9 @@ fn kind_name(k: Kind) -> const u8[:] {
         Pause => { return "pause"; },
         Resume => { return "resume"; },
         Idle => { return "idle"; },
+        TomatoStart => { return "tomato_start"; },
+        TomatoDone => { return "tomato_done"; },
+        TomatoAbandon => { return "tomato_abandon"; },
         Lock => { return "lock"; },
         Unlock => { return "unlock"; },
         Shutdown => { return "shutdown"; },
@@ -86,6 +99,9 @@ fn parse_kind(s: const u8[:]) -> Kind {
     if s == "pause" { return Kind.Pause; }
     if s == "resume" { return Kind.Resume; }
     if s == "idle" { return Kind.Idle; }
+    if s == "tomato_start" { return Kind.TomatoStart; }
+    if s == "tomato_done" { return Kind.TomatoDone; }
+    if s == "tomato_abandon" { return Kind.TomatoAbandon; }
     if s == "lock" { return Kind.Lock; }
     if s == "unlock" { return Kind.Unlock; }
     if s == "shutdown" { return Kind.Shutdown; }
@@ -101,6 +117,7 @@ fn source_name(s: Source) -> const u8[:] {
         Lock => { return "lock"; },
         Unlock => { return "unlock"; },
         System => { return "system"; },
+        Timer => { return "timer"; },
         Cli => { return "cli"; },
         Signal => { return "signal"; },
         Recovery => { return "recovery"; },
@@ -114,6 +131,7 @@ fn parse_source(s: const u8[:]) -> Source {
     if s == "lock" { return Source.Lock; }
     if s == "unlock" { return Source.Unlock; }
     if s == "system" { return Source.System; }
+    if s == "timer" { return Source.Timer; }
     if s == "cli" { return Source.Cli; }
     if s == "signal" { return Source.Signal; }
     if s == "recovery" { return Source.Recovery; }
@@ -166,7 +184,22 @@ fn parse_event_line(line: const u8[:]) -> Event, bool {
 
 fn new_tracker() -> Tracker {
     return Tracker { phase: Phase.Idle, since: 0, auto_paused: false,
-                      distractions: 0, interruptions: 0, pauses: 0 };
+                      distractions:  0, interruptions: 0, pauses: 0,
+                      tomato_active: false, tomato_started: 0,
+                      tomato_deadline: 0, tomato_interrupted: false };
+}
+
+fn clear_tomato(t: Tracker&) {
+    t.tomato_active = false;
+    t.tomato_started = 0;
+    t.tomato_deadline = 0;
+    t.tomato_interrupted = false;
+}
+
+fn abandon_tomato_log(out: u8[>..]&, t: Tracker&, source: Source, ts: i64) {
+    if !t.tomato_active { return; }
+    format_event_line(out, Event { ts: ts, kind: Kind.TomatoAbandon, source: source });
+    clear_tomato(t);
 }
 
 // Apply one event to the tracker and append the canonical log line(s) to out.
@@ -184,6 +217,7 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
         Distraction => {
             format_event_line(out, Event { ts: ts, kind: Kind.Distraction, source: source });
             t.distractions += 1;
+            if t.tomato_active { t.tomato_interrupted = true; }
             return true;
         },
         Interruption => {
@@ -193,6 +227,7 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
             t.since = ts;
             t.auto_paused = false;
             t.interruptions += 1;
+            if t.tomato_active { t.tomato_interrupted = true; }
             return true;
         },
         Pause => {
@@ -202,6 +237,7 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
             t.since = ts;
             t.auto_paused = logic_is_lock(source);
             t.pauses += 1;
+            if t.tomato_active { t.tomato_interrupted = true; }
             return true;
         },
         Resume => {
@@ -221,10 +257,52 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
         },
         Idle => {
             if t.phase == Phase.Idle { return false; }
+            abandon_tomato_log(out, t, source, ts);
             format_event_line(out, Event { ts: ts, kind: Kind.Idle, source: source });
             t.phase = Phase.Idle;
             t.since = ts;
             t.auto_paused = false;
+            return true;
+        },
+        TomatoStart => {
+            if t.tomato_active {
+                if t.phase == Phase.Working { return false; }
+                if t.phase == Phase.Paused || t.phase == Phase.Interrupted {
+                    format_event_line(out, Event { ts: ts, kind: Kind.Resume, source: source });
+                    t.phase = Phase.Working;
+                    t.since = ts;
+                    t.auto_paused = false;
+                }
+                return true;
+            }
+            if t.phase == Phase.Idle {
+                format_event_line(out, Event { ts: ts, kind: Kind.Start, source: source });
+                t.phase = Phase.Working;
+                t.since = ts;
+                t.auto_paused = false;
+            } else if t.phase == Phase.Paused || t.phase == Phase.Interrupted {
+                format_event_line(out, Event { ts: ts, kind: Kind.Resume, source: source });
+                t.phase = Phase.Working;
+                t.since = ts;
+                t.auto_paused = false;
+            }
+            format_event_line(out, Event { ts: ts, kind: Kind.TomatoStart, source: source });
+            t.tomato_active = true;
+            t.tomato_started = ts;
+            t.tomato_deadline = ts + TOMATO_SECONDS;
+            t.tomato_interrupted = false;
+            return true;
+        },
+        TomatoDone => {
+            if !t.tomato_active { return false; }
+            format_event_line(out, Event { ts: ts, kind: Kind.TomatoDone, source: source });
+            clear_tomato(t);
+            return true;
+        },
+        TomatoAbandon => {
+            if !t.tomato_active { return false; }
+            format_event_line(out, Event { ts: ts, kind: Kind.TomatoAbandon, source: source });
+            clear_tomato(t);
             return true;
         },
         Lock => {
@@ -235,6 +313,7 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
                 t.since = ts;
                 t.auto_paused = true;
                 t.pauses += 1;
+                if t.tomato_active { t.tomato_interrupted = true; }
             } else if t.phase == Phase.Paused && t.auto_paused {
                 // already auto-paused by an earlier lock signal
             } else {
@@ -253,6 +332,7 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
             return true;
         },
         Shutdown => {
+            abandon_tomato_log(out, t, source, ts);
             format_event_line(out, Event { ts: ts, kind: Kind.Shutdown, source: source });
             t.phase = Phase.Idle;
             t.since = ts;
@@ -260,6 +340,7 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
             return true;
         },
         Logoff => {
+            abandon_tomato_log(out, t, source, ts);
             format_event_line(out, Event { ts: ts, kind: Kind.Logoff, source: source });
             t.phase = Phase.Idle;
             t.since = ts;
@@ -267,6 +348,7 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
             return true;
         },
         Stop => {
+            abandon_tomato_log(out, t, source, ts);
             format_event_line(out, Event { ts: ts, kind: Kind.Stop, source: source });
             t.phase = Phase.Idle;
             t.since = ts;
@@ -315,6 +397,14 @@ fn write_status_file(data_path: const u8[:], t: Tracker, running: bool, now: i64
         w.write_int(t.since);
         w.write_key("auto_paused");
         w.write_bool(t.auto_paused);
+        w.write_key("tomato_active");
+        w.write_bool(t.tomato_active);
+        w.write_key("tomato_started");
+        w.write_int(t.tomato_started);
+        w.write_key("tomato_deadline");
+        w.write_int(t.tomato_deadline);
+        w.write_key("tomato_interrupted");
+        w.write_bool(t.tomato_interrupted);
         w.write_key("distractions");
         w.write_int(t.distractions);
         w.write_key("interruptions");
@@ -331,11 +421,15 @@ fn write_status_file(data_path: const u8[:], t: Tracker, running: bool, now: i64
 }
 
 struct StatusInfo {
-    pid:     i64,
-    running: bool,
-    state:   Phase,
-    since:   i64,
-    updated: i64,
+    pid:                i64,
+    running:            bool,
+    state:              Phase,
+    since:              i64,
+    updated:            i64,
+    tomato_active:      bool,
+    tomato_started:     i64,
+    tomato_deadline:    i64,
+    tomato_interrupted: bool,
 }
 
 fn parse_phase(s: const u8[:]) -> Phase {
@@ -348,28 +442,42 @@ fn parse_phase(s: const u8[:]) -> Phase {
 fn read_status_file(data_path: const u8[:]) -> StatusInfo, bool {
     let p = status_path(data_path);
     if !file_exists(p) {
-        return StatusInfo { pid: 0, running: false, state: Phase.Idle, since: 0, updated: 0 }, false;
+        return StatusInfo { pid: 0, running: false, state: Phase.Idle, since: 0, updated: 0,
+                             tomato_active: false, tomato_started: 0, tomato_deadline: 0,
+                             tomato_interrupted: false }, false;
     }
     var text: u8[>..] = [];
     if !read_file(p, text) {
-        return StatusInfo { pid: 0, running: false, state: Phase.Idle, since: 0, updated: 0 }, false;
+        return StatusInfo { pid: 0, running: false, state: Phase.Idle, since: 0, updated: 0,
+                             tomato_active: false, tomato_started: 0, tomato_deadline: 0,
+                             tomato_interrupted: false }, false;
     }
     var doc:     json::Node[>..] = [];
     var decoded: u8[>..]         = [];
     let root, err = json::parse(text, doc, decoded);
     if root == null {
-        return StatusInfo { pid: 0, running: false, state: Phase.Idle, since: 0, updated: 0 }, false;
+        return StatusInfo { pid: 0, running: false, state: Phase.Idle, since: 0, updated: 0,
+                             tomato_active: false, tomato_started: 0, tomato_deadline: 0,
+                             tomato_interrupted: false }, false;
     }
     let pid, pid_ok = json::as_i64(json::member(root, "pid"));
     let running, run_ok = json::as_bool(json::member(root, "running"));
     let state, state_ok = json::as_string(json::member(root, "state"));
     let since, since_ok = json::as_i64(json::member(root, "since"));
     let updated, upd_ok = json::as_i64(json::member(root, "updated"));
+    let tomato_active, tomato_active_ok = json::as_bool(json::member(root, "tomato_active"));
+    let tomato_started, tomato_started_ok = json::as_i64(json::member(root, "tomato_started"));
+    let tomato_deadline, tomato_deadline_ok = json::as_i64(json::member(root, "tomato_deadline"));
+    let tomato_interrupted, tomato_interrupted_ok = json::as_bool(json::member(root, "tomato_interrupted"));
     return StatusInfo {
-        pid:     if pid_ok { pid } else { 0 },
-        running: run_ok && running,
-        state:   if state_ok { parse_phase(state) } else { Phase.Idle },
-        since:   if since_ok { since } else { 0 },
-        updated: if upd_ok { updated } else { 0 },
+        pid:                if pid_ok { pid } else { 0 },
+        running:            run_ok && running,
+        state:              if state_ok { parse_phase(state) } else { Phase.Idle },
+        since:              if since_ok { since } else { 0 },
+        updated:            if upd_ok { updated } else { 0 },
+        tomato_active:      tomato_active_ok && tomato_active,
+        tomato_started:     if tomato_started_ok { tomato_started } else { 0 },
+        tomato_deadline:    if tomato_deadline_ok { tomato_deadline } else { 0 },
+        tomato_interrupted: tomato_interrupted_ok && tomato_interrupted,
     }, true;
 }

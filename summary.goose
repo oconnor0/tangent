@@ -28,6 +28,12 @@ struct Marker {
     source:    model::Source,
 }
 
+struct TomatoSpan {
+    start:       i64,
+    end:         i64,
+    interrupted: bool,
+}
+
 struct DetailRow {
     start:       i64,
     end:         i64,
@@ -48,6 +54,11 @@ struct DaySummary {
     longest_interruption: i64,
     longest_pause:        i64,
     longest_idle:         i64,
+    tomato_started:       i64,
+    tomato_completed:     i64,
+    tomato_uninterrupted: i64,
+    tomato_interrupted:   i64,
+    tomato_abandoned:     i64,
     interruption_events:  i64,
     pause_events:         i64,
     events:               i64,
@@ -87,6 +98,11 @@ fn ensure_day(days: DaySummary[>..]&, day_start: i64) -> i64 {
         longest_interruption: 0,
         longest_pause:        0,
         longest_idle:         0,
+        tomato_started:       0,
+        tomato_completed:     0,
+        tomato_uninterrupted: 0,
+        tomato_interrupted:   0,
+        tomato_abandoned:     0,
         interruption_events:  0,
         pause_events:         0,
         events:               0,
@@ -209,11 +225,14 @@ fn collapse_brief_states(events: model::Event[>..]) -> model::Event[>..] {
 // start time of the phase open at the end of the log.
 fn analyze(text: const u8[:], now: i64, extend_open: bool,
             segments: Segment[>..]&, markers: Marker[>..]&,
-            days: DaySummary[>..]&) -> model::Phase, i64 {
+            days: DaySummary[>..]&, tomatoes: TomatoSpan[>..]&) -> model::Phase, i64 {
     var phase = model::Phase.Idle;
     var since:   i64 = 0;
     var prev_ts: i64 = 0;
     var since_source = model::Source.Unknown;
+    var tomato_active = false;
+    var tomato_interrupted = false;
+    var tomato_start_ts: i64 = 0;
 
     fn close_at(ts: i64) {
         if phase == model::Phase.Working {
@@ -251,6 +270,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                     ts:        ev.ts,
                     source:    ev.source,
                 });
+                if tomato_active { tomato_interrupted = true; }
             },
             Interruption => {
                 if phase != model::Phase.Interrupted {
@@ -259,6 +279,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                     since = ev.ts;
                     since_source = ev.source;
                     days[day_index].interruption_events += 1;
+                    if tomato_active { tomato_interrupted = true; }
                 }
             },
             Pause => {
@@ -268,6 +289,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                     since = ev.ts;
                     since_source = ev.source;
                     days[day_index].pause_events += 1;
+                    if tomato_active { tomato_interrupted = true; }
                 }
             },
             Resume => {
@@ -281,24 +303,74 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             },
             Idle => {
                 close_at(ev.ts);
+                if tomato_active {
+                    days[day_index].tomato_abandoned += 1;
+                    tomato_active = false;
+                    tomato_interrupted = false;
+                }
                 phase = model::Phase.Idle;
                 since = ev.ts;
                 since_source = ev.source;
             },
+            TomatoStart => {
+                tomato_active = true;
+                tomato_interrupted = false;
+                tomato_start_ts = ev.ts;
+                days[day_index].tomato_started += 1;
+            },
+            TomatoDone => {
+                if tomato_active {
+                    days[day_index].tomato_completed += 1;
+                    if tomato_interrupted {
+                        days[day_index].tomato_interrupted += 1;
+                    } else {
+                        days[day_index].tomato_uninterrupted += 1;
+                    }
+                    tomatoes.push(TomatoSpan {
+                        start:       tomato_start_ts,
+                        end:         ev.ts,
+                        interrupted: tomato_interrupted,
+                    });
+                    tomato_active = false;
+                    tomato_interrupted = false;
+                }
+            },
+            TomatoAbandon => {
+                if tomato_active {
+                    days[day_index].tomato_abandoned += 1;
+                    tomato_active = false;
+                    tomato_interrupted = false;
+                }
+            },
             Shutdown => {
                 close_at(ev.ts);
+                if tomato_active {
+                    days[day_index].tomato_abandoned += 1;
+                    tomato_active = false;
+                    tomato_interrupted = false;
+                }
                 phase = model::Phase.Idle;
                 since = ev.ts;
                 since_source = ev.source;
             },
             Logoff => {
                 close_at(ev.ts);
+                if tomato_active {
+                    days[day_index].tomato_abandoned += 1;
+                    tomato_active = false;
+                    tomato_interrupted = false;
+                }
                 phase = model::Phase.Idle;
                 since = ev.ts;
                 since_source = ev.source;
             },
             Stop => {
                 close_at(ev.ts);
+                if tomato_active {
+                    days[day_index].tomato_abandoned += 1;
+                    tomato_active = false;
+                    tomato_interrupted = false;
+                }
                 phase = model::Phase.Idle;
                 since = ev.ts;
                 since_source = ev.source;
@@ -375,9 +447,9 @@ fn summary_path(data_path: const u8[:]) -> u8[>..] {
 // phase and the start time of the open phase.
 fn analyze_path(data_path: const u8[:], now: i64, extend_open: bool,
                  days: DaySummary[>..]&, segments: Segment[>..]&,
-                 markers: Marker[>..]&) -> model::Phase, i64 {
+                 markers: Marker[>..]&, tomatoes: TomatoSpan[>..]&) -> model::Phase, i64 {
     let text = read_text(data_path);
-    let phase, since = analyze(text, now, extend_open, segments, markers, days);
+    let phase, since = analyze(text, now, extend_open, segments, markers, days, tomatoes);
     aggregate(days, segments, markers);
     return phase, since;
 }
@@ -398,6 +470,11 @@ fn find_day(days: DaySummary[>..]&, day_start: i64) -> DaySummary, bool {
         longest_interruption: 0,
         longest_pause:        0,
         longest_idle:         0,
+        tomato_started:       0,
+        tomato_completed:     0,
+        tomato_uninterrupted: 0,
+        tomato_interrupted:   0,
+        tomato_abandoned:     0,
         interruption_events:  0,
         pause_events:         0,
         events:               0,
@@ -408,7 +485,8 @@ fn today_summary(data_path: const u8[:], now: i64, extend_open: bool) -> DaySumm
     var days:     DaySummary[>..] = [];
     var segments: Segment[>..]    = [];
     var markers:  Marker[>..]     = [];
-    let phase, since = analyze_path(data_path, now, extend_open, days, segments, markers);
+    var tomatoes: TomatoSpan[>..] = [];
+    let phase, since = analyze_path(data_path, now, extend_open, days, segments, markers, tomatoes);
     let _ = phase;
     let _ = since;
     return find_day(days, platform::local_day_start(now));
@@ -616,7 +694,47 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
     out.append("</td></tr></tfoot></table>");
 }
 
-fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
+fn render_tomatoes_table(out: u8[>..]&, days: DaySummary[>..]&) {
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Started</th><th class='num'>Completed</th><th class='num'>Uninterrupted</th><th class='num'>Interrupted</th><th class='num'>Abandoned</th></tr></thead><tbody>");
+    var total_started:       i64 = 0;
+    var total_completed:     i64 = 0;
+    var total_uninterrupted: i64 = 0;
+    var total_interrupted:   i64 = 0;
+    var total_abandoned:     i64 = 0;
+    for d in days {
+        total_started += d.tomato_started;
+        total_completed += d.tomato_completed;
+        total_uninterrupted += d.tomato_uninterrupted;
+        total_interrupted += d.tomato_interrupted;
+        total_abandoned += d.tomato_abandoned;
+        out.append("<tr><td>");
+        format_date(out, d.day_start);
+        out.append("</td><td class='num'>");
+        format_int(out, d.tomato_started, 10, 0, ' ');
+        out.append("</td><td class='num'>");
+        format_int(out, d.tomato_completed, 10, 0, ' ');
+        out.append("</td><td class='num'>");
+        format_int(out, d.tomato_uninterrupted, 10, 0, ' ');
+        out.append("</td><td class='num'>");
+        format_int(out, d.tomato_interrupted, 10, 0, ' ');
+        out.append("</td><td class='num'>");
+        format_int(out, d.tomato_abandoned, 10, 0, ' ');
+        out.append("</td></tr>");
+    }
+    out.append("</tbody><tfoot><tr><td>Overall</td><td class='num'>");
+    format_int(out, total_started, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_int(out, total_completed, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_int(out, total_uninterrupted, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_int(out, total_interrupted, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_int(out, total_abandoned, 10, 0, ' ');
+    out.append("</td></tr></tfoot></table>");
+}
+
+fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpan[>..]&) {
     let chart_x = 120;
     let chart_w = 720;
     let row_h = 34;
@@ -707,6 +825,29 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
             out.append("</title></rect>");
             x += idle_px;
         }
+        let d_start = d.day_start;
+        let d_end = d_start + day_length(d_start);
+        var tomato_secs: i64 = 0;
+        for tm in tomatoes {
+            var a = tm.start;
+            if a < d_start { a = d_start; }
+            var b = tm.end;
+            if b > d_end { b = d_end; }
+            if b > a { tomato_secs += b - a; }
+        }
+        var tomato_px = if max_total > 0 { tomato_secs * chart_w / max_total } else { 0 };
+        if tomato_secs > 0 && tomato_px < 1 { tomato_px = 1; }
+        if tomato_px > 0 {
+            out.append("<rect x='");
+            format(out, chart_x);
+            out.append("' y='");
+            format(out, y + 6);
+            out.append("' width='");
+            format(out, tomato_px);
+            out.append("' height='8' fill='#c62828'><title>Tomatoes ");
+            format_duration(out, tomato_secs);
+            out.append("</title></rect>");
+        }
         out.append("<text x='880' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
@@ -737,7 +878,7 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
 }
 
 fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
-                    markers: Marker[>..]&) {
+                    markers: Marker[>..]&, tomatoes: TomatoSpan[>..]&) {
     let x0 = 60;
     let w = 720;
     let y = 8;
@@ -785,6 +926,32 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
         format_clock(out, seg.start);
         out.append(" - ");
         format_clock(out, seg.end);
+        out.append("</title></rect>");
+    }
+    for tm in tomatoes {
+        let d_start = day.day_start;
+        let d_end = d_start + len;
+        if tm.end <= d_start || tm.start >= d_end { continue; }
+        var a = tm.start;
+        if a < d_start { a = d_start; }
+        var b = tm.end;
+        if b > d_end { b = d_end; }
+        if b <= a { continue; }
+        let tx = x0 + (a - d_start) * w / len;
+        var tw = (b - a) * w / len;
+        if tw < 1 { tw = 1; }
+        out.append("<rect x='");
+        format(out, tx);
+        out.append("' y='");
+        format(out, y + 7);
+        out.append("' width='");
+        format(out, tw);
+        out.append("' height='8' fill='#c62828'><title>");
+        if tm.interrupted { out.append("Tomato interrupted "); }
+        else { out.append("Tomato "); }
+        format_clock(out, a);
+        out.append(" - ");
+        format_clock(out, b);
         out.append("</title></rect>");
     }
     for m in markers {
@@ -857,7 +1024,8 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
     return rows;
 }
 
-fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, markers: Marker[>..]&) {
+fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, markers: Marker[>..]&,
+                      tomatoes: TomatoSpan[>..]&) {
     out.append("<section class='card'><h3>");
     format_date(out, day.day_start);
     out.append(" <span class='muted'>");
@@ -871,7 +1039,7 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
     out.append(" distractions · ");
     format_duration(out, day.idle);
     out.append(" idle</span></h3>");
-    render_timeline(out, day, segments, markers);
+    render_timeline(out, day, segments, markers, tomatoes);
 
     out.append("<table><thead><tr><th>Start</th><th>End</th><th>Kind</th><th>Source</th><th class='num'>Duration</th></tr></thead><tbody>");
     let rows = build_detail_rows(day, segments, markers);
@@ -905,7 +1073,7 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
 }
 
 fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
-                markers: Marker[>..]&, data_path: const u8[:], generated_at: i64,
+                markers: Marker[>..]&, tomatoes: TomatoSpan[>..]&, data_path: const u8[:], generated_at: i64,
                 date_filter: const u8[:]) {
     out.append("<!DOCTYPE html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>Tangent Summary</title>\n<style>\n");
     write_css(out);
@@ -937,15 +1105,19 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
     render_stats_table(out, days);
     out.append("</section>\n");
 
+    out.append("<section class='card'><h2>Tomatoes</h2>");
+    render_tomatoes_table(out, days);
+    out.append("</section>\n");
+
     out.append("<section class='card'><h2>Work vs Interruption Time</h2>");
     out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch pause'></span>Pauses</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch distraction'></span>Distractions</span><span><span class='swatch idle'></span>Idle</span></div>");
-    render_daily_chart(out, days);
+    render_daily_chart(out, days, tomatoes);
     out.append("</section>\n");
 
     out.append("<h2>Daily Detail</h2>\n");
     var di = days.len - 1;
     while di >= 0 {
-        render_day_detail(out, days[di], segments, markers);
+        render_day_detail(out, days[di], segments, markers, tomatoes);
         out.push('\n');
         di -= 1;
     }
@@ -973,13 +1145,14 @@ fn generate_file(data_path: const u8[:], out_path: const u8[:], date_filter: con
     var days:     DaySummary[>..] = [];
     var segments: Segment[>..]    = [];
     var markers:  Marker[>..]     = [];
-    let phase, since = analyze(text, now, extend_open, segments, markers, days);
+    var tomatoes: TomatoSpan[>..] = [];
+    let phase, since = analyze(text, now, extend_open, segments, markers, days, tomatoes);
     let _ = phase;
     let _ = since;
     aggregate(days, segments, markers);
     let shown = filter_days(days, date_filter);
     var html: u8[>..] = [];
-    render_html(html, shown, segments, markers, data_path, now, date_filter);
+    render_html(html, shown, segments, markers, tomatoes, data_path, now, date_filter);
     platform::ensure_parent_dir(out_path);
     return write_file_atomic(out_path, html);
 }

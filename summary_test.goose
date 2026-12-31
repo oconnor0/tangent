@@ -42,6 +42,46 @@ fn check_escape() {
     testutil::check(esc == "&lt;a&amp;b&gt;&quot;&#39;", "html_escape escapes markup characters");
 }
 
+fn check_tomatoes() {
+    let day0: i64 = 1767225600;
+    let base = testutil::temp_path("summary-tomato");
+    let path = with_suffix(base, ".jsonl");
+    let _ = delete_file(path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, day0 + 3600);
+    add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, day0 + 3610);
+    add(text, t, model::Kind.TomatoDone, model::Source.Timer, day0 + 5110);
+    add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, day0 + 5200);
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, day0 + 5260);
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 5320);
+    add(text, t, model::Kind.TomatoDone, model::Source.Timer, day0 + 6700);
+    add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, day0 + 6800);
+    add(text, t, model::Kind.Idle, model::Source.Hotkey, day0 + 6900);
+    add(text, t, model::Kind.Stop, model::Source.Cli, day0 + 7000);
+    testutil::check(model::append_log(path, text), "write tomato log");
+    let day, found = summary::today_summary(path, day0 + 7100, false);
+    testutil::check(found, "tomato day found");
+    testutil::check_eq_i64(day.tomato_completed, 2, "two completed tomatoes");
+    testutil::check_eq_i64(day.tomato_uninterrupted, 1, "one uninterrupted tomato");
+    testutil::check_eq_i64(day.tomato_interrupted, 1, "one interrupted tomato");
+    testutil::check_eq_i64(day.tomato_abandoned, 1, "one abandoned tomato");
+
+    let html_path = with_suffix(base, ".html");
+    testutil::check(summary::generate_file(path, html_path, "", day0 + 7100, false),
+                    "generate tomato HTML");
+    let html = read_all(html_path);
+    has_text(html, "<h2>Tomatoes</h2>", "tomatoes section");
+    has_text(html, "<th class='num'>Started</th><th class='num'>Completed</th><th class='num'>Uninterrupted</th><th class='num'>Interrupted</th><th class='num'>Abandoned</th>",
+              "tomato display columns");
+    has_text(html, "<td>2026-01-01</td><td class='num'>3</td><td class='num'>2</td><td class='num'>1</td><td class='num'>1</td><td class='num'>1</td>",
+              "tomato counts per day");
+    has_text(html, "<title>Tomatoes 50m 00s</title>", "completed tomatoes overlaid on daily chart");
+    has_text(html, "<title>Tomato interrupted ", "interrupted tomato marked in timeline");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+}
+
 fn check_brief_state_collapse() {
     let day0: i64 = 1767225600;
     let base = testutil::temp_path("summary-brief");
@@ -293,6 +333,7 @@ fn main() {
     check_escape();
     check_version_link();
     check_brief_state_collapse();
+    check_tomatoes();
     check_summary_path();
     check_main_day_html();
     check_day_split();

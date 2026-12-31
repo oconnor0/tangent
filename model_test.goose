@@ -24,6 +24,9 @@ fn check_kind_roundtrip() {
         model::Kind.Pause,
         model::Kind.Resume,
         model::Kind.Idle,
+        model::Kind.TomatoStart,
+        model::Kind.TomatoDone,
+        model::Kind.TomatoAbandon,
         model::Kind.Lock,
         model::Kind.Unlock,
         model::Kind.Shutdown,
@@ -37,8 +40,51 @@ fn check_kind_roundtrip() {
     }
     testutil::check(model::parse_kind("bogus") == model::Kind.Unknown, "unknown kind");
     testutil::check(model::source_name(model::Source.Lock) == "lock", "source name lock");
+    testutil::check(model::source_name(model::Source.Timer) == "timer", "source name timer");
     testutil::check(model::parse_source("unlock") == model::Source.Unlock, "parse source unlock");
     testutil::check(model::parse_source("bogus") == model::Source.Unknown, "unknown source");
+}
+
+fn check_tomato_state() {
+    var t = model::new_tracker();
+    var lines: u8[>..] = [];
+    testutil::check(model::apply(lines, t, model::Kind.TomatoStart, model::Source.Hotkey, 100),
+                    "tomato start from idle");
+    testutil::check(t.phase == model::Phase.Working && t.tomato_active,
+                    "tomato starts work");
+    testutil::check_eq_i64(t.tomato_started, 100, "tomato started ts");
+    testutil::check_eq_i64(t.tomato_deadline, 1600, "tomato deadline is 25m");
+    testutil::check(!model::apply(lines, t, model::Kind.TomatoStart, model::Source.Hotkey, 110),
+                    "duplicate tomato start ignored");
+    testutil::check(model::apply(lines, t, model::Kind.Distraction, model::Source.Hotkey, 120),
+                    "tomato distraction");
+    testutil::check(t.tomato_interrupted && t.tomato_deadline == 1600,
+                    "distraction interrupts tomato without holding timer");
+    testutil::check(model::apply(lines, t, model::Kind.Pause, model::Source.Hotkey, 200),
+                    "tomato pause");
+    testutil::check(t.tomato_active && t.tomato_interrupted && t.tomato_deadline == 1600,
+                    "pause marks interrupted and keeps wall-clock deadline");
+    testutil::check(model::apply(lines, t, model::Kind.TomatoStart, model::Source.Hotkey, 210),
+                    "tomato start from paused resumes");
+    testutil::check(t.phase == model::Phase.Working && t.tomato_active,
+                    "resumed active tomato");
+    testutil::check(model::apply(lines, t, model::Kind.TomatoDone, model::Source.Timer, 1600),
+                    "tomato done");
+    testutil::check(!t.tomato_active && t.phase == model::Phase.Working,
+                    "tomato done leaves working");
+    testutil::check(model::apply(lines, t, model::Kind.TomatoStart, model::Source.Hotkey, 1700),
+                    "second tomato start");
+    testutil::check(model::apply(lines, t, model::Kind.Idle, model::Source.Hotkey, 1710),
+                    "idle abandons tomato");
+    testutil::check(!t.tomato_active && t.phase == model::Phase.Idle,
+                    "idle clears tomato");
+    var text: u8[>..] = [];
+    text.append(lines);
+    testutil::check(find(text, "\"event\":\"tomato_start\"") >= 0, "tomato_start logged");
+    testutil::check(find(text, "\"event\":\"tomato_done\",\"source\":\"timer\"") >= 0,
+                    "tomato_done logged");
+    testutil::check(find(text, "\"event\":\"tomato_abandon\"") >= 0,
+                    "tomato_abandon logged");
 }
 
 fn check_json_roundtrip() {
@@ -183,6 +229,7 @@ fn check_persistence() {
 
 fn main() {
     check_kind_roundtrip();
+    check_tomato_state();
     check_json_roundtrip();
     check_state_machine();
     check_lock_during_interruption();

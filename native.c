@@ -70,7 +70,8 @@ enum {
     IT_EV_TRAY_RESIZE = 12,
     IT_EV_IDLE = 13,
     IT_EV_INSTALL = 14,
-    IT_EV_UNINSTALL = 15
+    IT_EV_UNINSTALL = 15,
+    IT_EV_TOMATO = 16
 };
 
 /* Capability bits returned by it_platform_init. */
@@ -89,12 +90,14 @@ enum {
     IT_TRAY_DISTRACTION = 4,
     IT_TRAY_NOTICE_INSTALL = 5,
     IT_TRAY_NOTICE_UNINSTALL = 6,
-    IT_TRAY_NOTICE_ERROR = 7
+    IT_TRAY_NOTICE_ERROR = 7,
+    IT_TRAY_TOMATO = 8
 };
 
-/* Event codes produced by hotkey ids 1..5 / X11 keycodes 0..4. */
-static const int HOTKEY_EVENTS[5] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
-                                       IT_EV_PAUSE, IT_EV_RESUME, IT_EV_IDLE};
+/* Event codes produced by hotkey ids 1..6 / X11 keycodes 0..5. */
+static const int HOTKEY_EVENTS[6] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
+                                       IT_EV_PAUSE, IT_EV_RESUME,
+                                       IT_EV_IDLE, IT_EV_TOMATO};
 
 /* Palette shared with summary.goose. Every background takes a white glyph
    (all are >= 5:1 contrast with #ffffff). */
@@ -106,6 +109,7 @@ static const int HOTKEY_EVENTS[5] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
 #define IT_COLOR_NOTICE_INSTALL_HEX "#00695c"
 #define IT_COLOR_NOTICE_UNINSTALL_HEX "#455a64"
 #define IT_COLOR_NOTICE_ERROR_HEX "#c62828"
+#define IT_COLOR_TOMATO_HEX "#c62828"
 
 #define IT_TRAY_MASK_MAX 64
 static int g_tray_state = IT_TRAY_IDLE;
@@ -114,6 +118,7 @@ static int g_tray_mask_w = 0;
 static int g_tray_mask_h = 0;
 /* 0: offer Install, 1: this executable is installed and autostart points here. */
 static int g_install_state = 0;
+static int g_tomato_active = 0;
 
 #define IT_EVENT_QUEUE 64
 static int g_events[IT_EVENT_QUEUE];
@@ -186,6 +191,8 @@ static void state_display_name(const char *state, char *buf, size_t cap) {
     } else if (strcmp(state, "distracted") == 0 || strcmp(state, "Distracted") == 0 ||
                strcmp(state, "distraction") == 0) {
         snprintf(buf, cap, "Distracted");
+    } else if (strcmp(state, "tomato") == 0 || strcmp(state, "Tomato") == 0) {
+        snprintf(buf, cap, "Tomato");
     } else {
         snprintf(buf, cap, "%s", state);
     }
@@ -354,7 +361,7 @@ static Window g_tray_manager = 0;
 static bool g_tray_docked = false;
 static bool g_tray_mapped = false;
 static time_t g_last_tray_request = 0;
-static KeyCode g_keycodes[5] = {0, 0, 0, 0, 0};
+static KeyCode g_keycodes[6] = {0, 0, 0, 0, 0, 0};
 static char g_logind_session[128] = "";
 static int g_lock_state = -1;
 static time_t g_last_lock_poll = 0;
@@ -377,11 +384,12 @@ static const char *x11_state_color(int state) {
     if (state == IT_TRAY_NOTICE_INSTALL) return IT_COLOR_NOTICE_INSTALL_HEX;
     if (state == IT_TRAY_NOTICE_UNINSTALL) return IT_COLOR_NOTICE_UNINSTALL_HEX;
     if (state == IT_TRAY_NOTICE_ERROR) return IT_COLOR_NOTICE_ERROR_HEX;
+    if (state == IT_TRAY_TOMATO) return IT_COLOR_TOMATO_HEX;
     return IT_COLOR_WORKING_HEX;
 }
 
 static void x11_handle_hotkey(KeyCode code) {
-    for (int k = 0; k < 5; k++) {
+    for (int k = 0; k < 6; k++) {
         if (code == g_keycodes[k]) {
             push_event(HOTKEY_EVENTS[k]);
             return;
@@ -505,14 +513,14 @@ static int x11_error_handler(Display *d, XErrorEvent *e) {
 static bool x11_grab_hotkeys(Display *dpy) {
     int screen = DefaultScreen(dpy);
     Window root = RootWindow(dpy, screen);
-    KeySym syms[5] = {XK_q, XK_w, XK_e, XK_r, XK_d};
-    const char *names[5] = {"Super+Shift+Q", "Super+Shift+W", "Super+Shift+E",
-                             "Super+Shift+R", "Super+Shift+D"};
+    KeySym syms[6] = {XK_q, XK_w, XK_e, XK_r, XK_d, XK_t};
+    const char *names[6] = {"Super+Shift+Q", "Super+Shift+W", "Super+Shift+E",
+                             "Super+Shift+R", "Super+Shift+D", "Super+Shift+T"};
     unsigned int extra[4] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
     XErrorHandler old = XSetErrorHandler(x11_error_handler);
     g_x_error_count = 0;
     bool all_ok = true;
-    for (int k = 0; k < 5; k++) {
+    for (int k = 0; k < 6; k++) {
         g_keycodes[k] = XKeysymToKeycode(dpy, syms[k]);
         if (!g_keycodes[k]) {
             fprintf(stderr, "tangent: no keycode for %s\n", names[k]);
@@ -669,11 +677,12 @@ enum {
     X11_MENU_PAUSE = 3,
     X11_MENU_RESUME = 4,
     X11_MENU_IDLE = 5,
-    X11_MENU_STATUS = 6,
-    X11_MENU_SHOW_HTML = 7,
-    X11_MENU_INSTALL = 8,
-    X11_MENU_QUIT = 9,
-    X11_MENU_COUNT = 10
+    X11_MENU_TOMATO = 6,
+    X11_MENU_STATUS = 7,
+    X11_MENU_SHOW_HTML = 8,
+    X11_MENU_INSTALL = 9,
+    X11_MENU_QUIT = 10,
+    X11_MENU_COUNT = 11
 };
 
 typedef struct {
@@ -688,6 +697,7 @@ static const X11MenuItem X11_MENU_ITEMS[X11_MENU_COUNT] = {
     {"Pause (&E)", "Super+Shift+E"},
     {"Resume (&R)", "Super+Shift+R"},
     {"Idle (&D)", "Super+Shift+D"},
+    {"", "Super+Shift+T"},
     {"&Status", ""},
     {"Show &HTML", ""},
     {"", ""},
@@ -698,6 +708,9 @@ static const char *x11_menu_label(int idx, const char *header) {
     if (idx == X11_MENU_HEADER) return header;
     if (idx == X11_MENU_INSTALL) {
         return g_install_state ? "Uninstall (&I)" : "Install (&I)";
+    }
+    if (idx == X11_MENU_TOMATO) {
+        return g_tomato_active ? "Stop tomato (&T)" : "Start tomato (&T)";
     }
     if (idx > 0 && idx < X11_MENU_COUNT) return X11_MENU_ITEMS[idx].label;
     return "";
@@ -751,7 +764,7 @@ static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int ho
         }
     }
     XSetForeground(dpy, gc, BlackPixel(dpy, screen));
-    const int sep_rows[3] = {X11_MENU_HEADER, X11_MENU_IDLE, X11_MENU_INSTALL};
+    const int sep_rows[3] = {X11_MENU_HEADER, X11_MENU_TOMATO, X11_MENU_INSTALL};
     for (int k = 0; k < 3; k++) {
         int sy = X11_MENU_PAD + (sep_rows[k] + 1) * X11_MENU_ITEM_H;
         XDrawLine(dpy, menu, gc, 4, sy, w - 4, sy);
@@ -765,6 +778,7 @@ static int x11_menu_event(int idx) {
     if (idx == X11_MENU_PAUSE) return IT_EV_PAUSE;
     if (idx == X11_MENU_RESUME) return IT_EV_RESUME;
     if (idx == X11_MENU_IDLE) return IT_EV_IDLE;
+    if (idx == X11_MENU_TOMATO) return IT_EV_TOMATO;
     if (idx == X11_MENU_INSTALL) return g_install_state ? IT_EV_UNINSTALL : IT_EV_INSTALL;
     if (idx == X11_MENU_STATUS) return IT_EV_TRAY;
     if (idx == X11_MENU_SHOW_HTML) return IT_EV_SHOW_HTML;
@@ -1211,14 +1225,15 @@ static HWND g_hwnd = NULL;
 static HICON g_icon = NULL;
 static bool g_icon_owned = false;
 static UINT g_taskbar_created = 0;
-static bool g_hook_key_down[5];
+static bool g_hook_key_down[6];
 static HHOOK g_kb_hook = NULL;
 static unsigned int g_hook_key_mask = 0;
 static int g_caps = 0;
 static const UINT WM_IT_TRAY = WM_APP + 1;
-static const UINT WIN_HOTKEY_VKS[5] = {'Q', 'W', 'E', 'R', 'D'};
-static const char *const WIN_HOTKEY_NAMES[5] = {
-    "Super+Shift+Q", "Super+Shift+W", "Super+Shift+E", "Super+Shift+R", "Super+Shift+D"
+static const UINT WIN_HOTKEY_VKS[6] = {'Q', 'W', 'E', 'R', 'D', 'T'};
+static const char *const WIN_HOTKEY_NAMES[6] = {
+    "Super+Shift+Q", "Super+Shift+W", "Super+Shift+E", "Super+Shift+R",
+    "Super+Shift+D", "Super+Shift+T"
 };
 
 enum {
@@ -1230,7 +1245,8 @@ enum {
     WIN_MENU_PAUSE = 106,
     WIN_MENU_RESUME = 107,
     WIN_MENU_IDLE = 108,
-    WIN_MENU_INSTALL = 109
+    WIN_MENU_INSTALL = 109,
+    WIN_MENU_TOMATO = 110
 };
 
 static void win_add_tray(void) {
@@ -1262,6 +1278,7 @@ static HICON win_make_state_icon(int state) {
     else if (state == IT_TRAY_NOTICE_INSTALL) bg = 0xFF00695cu;
     else if (state == IT_TRAY_NOTICE_UNINSTALL) bg = 0xFF455a64u;
     else if (state == IT_TRAY_NOTICE_ERROR) bg = 0xFFc62828u;
+    else if (state == IT_TRAY_TOMATO) bg = 0xFFc62828u;
     else bg = 0xFF2e7d32u;
     const uint32_t fg = 0xFFFFFFFFu;
 
@@ -1359,6 +1376,7 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         case 3: push_event(IT_EV_PAUSE); break;
         case 4: push_event(IT_EV_RESUME); break;
         case 5: push_event(IT_EV_IDLE); break;
+        case 6: push_event(IT_EV_TOMATO); break;
         default: break;
         }
         return 0;
@@ -1393,6 +1411,9 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                              L"Resume (&R)\tSuper+Shift+R");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_IDLE,
                              L"Idle (&D)\tSuper+Shift+D");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_TOMATO,
+                             g_tomato_active ? L"Stop tomato (&T)\tSuper+Shift+T"
+                                              : L"Start tomato (&T)\tSuper+Shift+T");
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
                 AppendMenuW(menu, MF_STRING, WIN_MENU_STATUS, L"&Status");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_SHOW_HTML, L"Show &HTML");
@@ -1414,6 +1435,7 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 else if (cmd == WIN_MENU_PAUSE) push_event(IT_EV_PAUSE);
                 else if (cmd == WIN_MENU_RESUME) push_event(IT_EV_RESUME);
                 else if (cmd == WIN_MENU_IDLE) push_event(IT_EV_IDLE);
+                else if (cmd == WIN_MENU_TOMATO) push_event(IT_EV_TOMATO);
                 else if (cmd == WIN_MENU_INSTALL)
                     push_event(g_install_state ? IT_EV_UNINSTALL : IT_EV_INSTALL);
                 else if (cmd == WIN_MENU_STATUS) push_event(IT_EV_TRAY);
@@ -1465,7 +1487,7 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
 static LRESULT CALLBACK win_keyboard_hook(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION) {
         const KBDLLHOOKSTRUCT *key = (const KBDLLHOOKSTRUCT *)lParam;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             if ((g_hook_key_mask & (1u << i)) == 0 || key->vkCode != WIN_HOTKEY_VKS[i]) {
                 continue;
             }
@@ -1687,7 +1709,7 @@ static int32_t win_init(bool headless) {
     win_update_tray_icon();
 
     int registered = 0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         if (RegisterHotKey(g_hwnd, i + 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT,
                             WIN_HOTKEY_VKS[i])) {
             registered++;
@@ -1706,7 +1728,7 @@ static int32_t win_init(bool headless) {
                     (unsigned long)GetLastError());
         }
     }
-    if (registered == 5 || (g_hook_key_mask && g_kb_hook)) {
+    if (registered == 6 || (g_hook_key_mask && g_kb_hook)) {
         g_caps |= IT_CAP_HOTKEYS;
     }
     if (WTSRegisterSessionNotification(g_hwnd, NOTIFY_FOR_THIS_SESSION)) {
@@ -1804,6 +1826,7 @@ int32_t it_platform_init(bool headless, it_bytes data_path) {
     g_headless = headless ? 1 : 0;
     g_termination_logged = 0;
     g_tray_state = IT_TRAY_IDLE;
+    g_tomato_active = 0;
     strcpy(g_menu_state, "idle");
     g_menu_since = 0;
     if (data_path.len > 0 && data_path.len < (int64_t)sizeof(g_data_path)) {
@@ -1859,6 +1882,10 @@ void it_platform_set_menu_status(it_bytes state, int64_t since) {
     g_menu_since = since;
 }
 
+void it_platform_set_tomato_active(bool active) {
+    g_tomato_active = active ? 1 : 0;
+}
+
 void it_platform_tray_size(int32_t *w, int32_t *h) {
     int width = 22;
     int height = 22;
@@ -1880,7 +1907,7 @@ void it_platform_tray_size(int32_t *w, int32_t *h) {
 }
 
 int32_t it_platform_set_tray_mask(int32_t state, int32_t w, int32_t h, it_bytes mask) {
-    if (state < IT_TRAY_WORKING || state > IT_TRAY_NOTICE_ERROR) return 0;
+    if (state < IT_TRAY_WORKING || state > IT_TRAY_TOMATO) return 0;
     if (w < 1 || h < 1 || w > IT_TRAY_MASK_MAX || h > IT_TRAY_MASK_MAX) return 0;
     if (mask.len < (int64_t)w * (int64_t)h) return 0;
     g_tray_state = (int)state;

@@ -28,6 +28,21 @@ fn tray_state_for_phase(p: model::Phase) -> i32 {
     }
 }
 
+fn tray_state_for_tracker(t: model::Tracker) -> i32 {
+    if t.phase == model::Phase.Working && t.tomato_active {
+        return platform::TRAY_TOMATO;
+    }
+    return tray_state_for_phase(t.phase);
+}
+
+fn update_menu_status(t: model::Tracker) {
+    if t.phase == model::Phase.Working && t.tomato_active {
+        platform::it_platform_set_menu_status("tomato", t.tomato_started);
+    } else {
+        platform::it_platform_set_menu_status(model::phase_name(t.phase), t.since);
+    }
+}
+
 // Apply one event, append its log line(s), update the status file, tray
 // icon and tray tooltip. Returns false when the transition was redundant.
 fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
@@ -37,12 +52,13 @@ fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
     if !changed { return false; }
     let wrote = model::append_log(data_path, lines);
     model::write_status_file(data_path, t, true, ts);
+    platform::it_platform_set_tomato_active(t.tomato_active);
     if kind == model::Kind.Distraction {
         let _ = platform::set_tray_state(platform::TRAY_DISTRACTION);
         platform::it_platform_set_menu_status("distracted", ts);
     } else {
-        let _ = platform::set_tray_state(tray_state_for_phase(t.phase));
-        platform::it_platform_set_menu_status(model::phase_name(t.phase), t.since);
+        let _ = platform::set_tray_state(tray_state_for_tracker(t));
+        update_menu_status(t);
     }
     update_tooltip(t);
     return wrote;
@@ -68,6 +84,18 @@ fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
     if t.auto_paused {
         out.append("Auto-paused by screen lock\n");
     }
+    if t.tomato_active {
+        out.append("Tomato: active");
+        if t.tomato_interrupted {
+            out.append(" (interrupted)");
+        }
+        if t.tomato_deadline > now {
+            out.append(", ");
+            summary::format_duration(out, t.tomato_deadline - now);
+            out.append(" remaining");
+        }
+        out.push('\n');
+    }
     let today, has_today = summary::today_summary(data_path, now, extend_today);
     let _ = has_today;
     out.append("Today (");
@@ -88,6 +116,17 @@ fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
     out.append("  Idle: ");
     summary::format_duration(out, today.idle);
     out.push('\n');
+    out.append("  Tomatoes: ");
+    format_int(out, today.tomato_started);
+    out.append(" started, ");
+    format_int(out, today.tomato_completed);
+    out.append(" completed (");
+    format_int(out, today.tomato_uninterrupted);
+    out.append(" uninterrupted, ");
+    format_int(out, today.tomato_interrupted);
+    out.append(" interrupted), ");
+    format_int(out, today.tomato_abandoned);
+    out.append(" abandoned\n");
     out.append("Session: ");
     format_int(out, t.pauses);
     out.append(" pauses, ");
@@ -95,7 +134,7 @@ fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
     out.append(" interruptions, ");
     format_int(out, t.distractions);
     out.append(" distractions\n");
-    out.append("Hotkeys: Super+Shift+Q distraction | Super+Shift+W interruption | Super+Shift+E pause | Super+Shift+R resume | Super+Shift+D idle\n");
+    out.append("Hotkeys: Super+Shift+Q distraction | Super+Shift+W interruption | Super+Shift+E pause | Super+Shift+R resume | Super+Shift+D idle | Super+Shift+T tomato\n");
     out.append("Data: ");
     out.append(data_path);
     return out;

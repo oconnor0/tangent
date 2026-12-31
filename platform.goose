@@ -24,6 +24,7 @@ let EV_TRAY_RESIZE = 12;
 let EV_IDLE = 13;
 let EV_INSTALL = 14;
 let EV_UNINSTALL = 15;
+let EV_TOMATO = 16;
 
 let CAP_TRAY = 1;
 let CAP_HOTKEYS = 2;
@@ -37,6 +38,7 @@ let TRAY_DISTRACTION:      i32 = 4;
 let TRAY_NOTICE_INSTALL:   i32 = 5;
 let TRAY_NOTICE_UNINSTALL: i32 = 6;
 let TRAY_NOTICE_ERROR:     i32 = 7;
+let TRAY_TOMATO:           i32 = 8;
 
 let TRAY_FLASH_SECONDS: i64 = 3;
 
@@ -48,6 +50,7 @@ let SHAPE_ELLIPSIS = 4;
 let SHAPE_EJECT_DOWN = 5;
 let SHAPE_EJECT_UP = 6;
 let SHAPE_BANG = 7;
+let SHAPE_TOMATO = 8;
 
 var tray_state_value: i32 = TRAY_IDLE;
 
@@ -68,6 +71,7 @@ extern fn it_platform_tray_size(w: i32&, h: i32&) = "it_platform_tray_size";
 extern fn it_platform_set_tray_mask(state: i32, w: i32, h: i32,
                                      mask: const u8[:]) -> i32 = "it_platform_set_tray_mask";
 extern fn it_platform_set_menu_status(state: const u8[:], since: i64) = "it_platform_set_menu_status";
+extern fn it_platform_set_tomato_active(active: bool) = "it_platform_set_tomato_active";
 extern fn it_platform_install_autostart() -> i32 = "it_platform_install_autostart";
 extern fn it_platform_uninstall_autostart() -> i32 = "it_platform_uninstall_autostart";
 
@@ -160,6 +164,7 @@ fn shape_for_state(state: i32) -> i32 {
     if state == TRAY_NOTICE_INSTALL { return SHAPE_EJECT_DOWN; }
     if state == TRAY_NOTICE_UNINSTALL { return SHAPE_EJECT_UP; }
     if state == TRAY_NOTICE_ERROR { return SHAPE_BANG; }
+    if state == TRAY_TOMATO { return SHAPE_TOMATO; }
     return SHAPE_DASH;
 }
 
@@ -272,6 +277,33 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         if y < gy0 || y >= dot_y0 - gap { return false; }
         return adx <= half;
     }
+    if shape == SHAPE_TOMATO {
+        var stem_h = glyph_h * 18 / 100;
+        if stem_h < 2 { stem_h = 2; }
+        var body_h = glyph_h - stem_h;
+        if body_h < 4 { body_h = 4; }
+        var body_w = s * 62 / 100;
+        if body_w < 6 { body_w = 6; }
+        let rx = body_w / 2;
+        let ry = body_h / 2;
+        let body_cy = gy0 + stem_h + (body_h - 1) / 2;
+        var adx = cx - x;
+        if x > cx { adx = x - cx; }
+        let dy = y - body_cy;
+        if adx <= rx && y >= body_cy - ry && y <= body_cy + ry {
+            if adx * adx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry {
+                return true;
+            }
+        }
+        var stem_w = s * 9 / 100;
+        if stem_w < 2 { stem_w = 2; }
+        let stem_half = stem_w / 2;
+        if adx <= stem_half && y >= gy0 && y < gy0 + stem_h { return true; }
+        var leaf_w = s * 16 / 100;
+        if leaf_w < 3 { leaf_w = 3; }
+        if y >= gy0 && y < gy0 + stem_h && x >= cx + 1 && x < cx + 1 + leaf_w { return true; }
+        return false;
+    }
     // idle dash
     var dw = s * 52 / 100 + 1;
     if dw < 4 { dw = 4; }
@@ -301,7 +333,7 @@ fn build_tray_mask(state: i32, w: i64, h: i64) -> u8[>..] {
 }
 
 fn set_tray_state(state: i32) -> i32 {
-    if state < TRAY_WORKING || state > TRAY_NOTICE_ERROR { return 0; }
+    if state < TRAY_WORKING || state > TRAY_TOMATO { return 0; }
     tray_state_value = state;
     var w: i32 = 0;
     var h: i32 = 0;
