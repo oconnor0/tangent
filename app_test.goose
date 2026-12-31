@@ -1,6 +1,6 @@
 // Application glue tests: emission, persistence, lock auto-pause/resume and
 // status text. Run with:
-//   TZ=UTC INTERRUPTIONS_HEADLESS=1 goose run app_test.goose
+//   TZ=UTC TANGENT_HEADLESS=1 goose run app_test.goose
 
 import std;
 import os;
@@ -82,7 +82,7 @@ fn check_full_sequence() {
     testutil::check(find(text, "Distractions: 1") >= 0, "status distractions 1");
     testutil::check(find(text, "Session: 1 distractions, 1 interruptions, 2 pauses") >= 0,
                     "status session counts");
-    testutil::check(find(text, "Ctrl+Alt+D") >= 0, "status lists hotkeys");
+    testutil::check(find(text, "Super+Shift+D") >= 0, "status lists hotkeys");
     testutil::check(find(text, "Data: ") >= 0, "status shows data path");
 
     cleanup(path);
@@ -103,7 +103,7 @@ fn check_generate_live_html() {
     testutil::check(file_exists(html_path), "summary.html exists on disk");
     var html: u8[>..] = [];
     testutil::check(read_file(html_path, html), "summary.html readable");
-    testutil::check(find(html, "Interruptions Summary") >= 0, "summary html has heading");
+    testutil::check(find(html, "Tangent Summary") >= 0, "summary html has heading");
     testutil::check(find(html, "1h 00m 00s") >= 0, "summary html has extended work time");
     cleanup(path);
     let _ = delete_file(html_path);

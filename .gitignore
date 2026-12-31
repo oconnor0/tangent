@@ -5,7 +5,7 @@ zig-out/
 /debug/
 /build/
 /build-*/
-/interruptions
+/tangent
 /docgen_tmp/
 
 [Bb]in/

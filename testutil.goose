@@ -26,7 +26,7 @@ fn check_eq_i64(actual: i64, expected: i64, what: const u8[:]) {
 fn temp_path(tag: const u8[:]) -> u8[>..] {
     var p: u8[>..] = [];
     p.append(temp_dir());
-    p.append("/interruptions-");
+    p.append("/tangent-");
     p.append(tag);
     p.append("-");
     format_int(p, platform::it_platform_process_id());

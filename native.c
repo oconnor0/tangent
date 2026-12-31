@@ -1,4 +1,4 @@
-/* Native platform glue for the Interruptions tracker.
+/* Native platform glue for the Tangent tracker.
  *
  * Implements the tray icon, global hotkeys, screen-lock detection and the
  * shutdown/logoff hooks for Linux (X11 + systemd-logind) and Windows
@@ -45,7 +45,7 @@ typedef struct {
     int64_t len;
 } it_bytes;
 
-/* Event codes shared with platform.goose / interruptions.goose. */
+/* Event codes shared with platform.goose / tangent.goose. */
 enum {
     IT_EV_NONE = 0,
     IT_EV_DISTRACTION = 1,
@@ -246,9 +246,9 @@ bool it_platform_default_data_path(gs_rref out) {
     const char *local = getenv("LOCALAPPDATA");
     const char *profile = getenv("USERPROFILE");
     if (local && *local) {
-        snprintf(buf, sizeof(buf), "%s\\interruptions\\events.jsonl", local);
+        snprintf(buf, sizeof(buf), "%s\\tangent\\events.jsonl", local);
     } else if (profile && *profile) {
-        snprintf(buf, sizeof(buf), "%s\\AppData\\Local\\interruptions\\events.jsonl", profile);
+        snprintf(buf, sizeof(buf), "%s\\AppData\\Local\\tangent\\events.jsonl", profile);
     } else {
         return false;
     }
@@ -256,9 +256,9 @@ bool it_platform_default_data_path(gs_rref out) {
     const char *xdg = getenv("XDG_DATA_HOME");
     const char *home = getenv("HOME");
     if (xdg && *xdg) {
-        snprintf(buf, sizeof(buf), "%s/interruptions/events.jsonl", xdg);
+        snprintf(buf, sizeof(buf), "%s/tangent/events.jsonl", xdg);
     } else if (home && *home) {
-        snprintf(buf, sizeof(buf), "%s/.local/share/interruptions/events.jsonl", home);
+        snprintf(buf, sizeof(buf), "%s/.local/share/tangent/events.jsonl", home);
     } else {
         return false;
     }
@@ -418,12 +418,12 @@ static Window x11_create_tray(Display *dpy) {
     g_tray_sel_atom = sel;
     g_tray_manager = XGetSelectionOwner(dpy, sel);
     x11_draw_tray();
-    XStoreName(dpy, win, "Interruptions");
+    XStoreName(dpy, win, "Tangent");
 
     if (g_tray_manager != None) {
         x11_send_dock_request(dpy, win, g_tray_manager);
     } else {
-        fprintf(stderr, "interruptions: no XEmbed system tray manager yet; will dock when one appears\n");
+        fprintf(stderr, "tangent: no XEmbed system tray manager yet; will dock when one appears\n");
     }
     XFlush(dpy);
     return win;
@@ -441,7 +441,7 @@ static bool x11_grab_hotkeys(Display *dpy) {
     int screen = DefaultScreen(dpy);
     Window root = RootWindow(dpy, screen);
     KeySym syms[4] = {XK_d, XK_i, XK_p, XK_r};
-    const char *names[4] = {"Control+Alt+D", "Control+Alt+I", "Control+Alt+P", "Control+Alt+R"};
+    const char *names[4] = {"Super+Shift+D", "Super+Shift+I", "Super+Shift+P", "Super+Shift+R"};
     unsigned int extra[4] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
     XErrorHandler old = XSetErrorHandler(x11_error_handler);
     g_x_error_count = 0;
@@ -449,18 +449,18 @@ static bool x11_grab_hotkeys(Display *dpy) {
     for (int k = 0; k < 4; k++) {
         g_keycodes[k] = XKeysymToKeycode(dpy, syms[k]);
         if (!g_keycodes[k]) {
-            fprintf(stderr, "interruptions: no keycode for %s\n", names[k]);
+            fprintf(stderr, "tangent: no keycode for %s\n", names[k]);
             all_ok = false;
             continue;
         }
         int before = g_x_error_count;
         for (int m = 0; m < 4; m++) {
-            XGrabKey(dpy, g_keycodes[k], ControlMask | Mod1Mask | extra[m], root,
+            XGrabKey(dpy, g_keycodes[k], Mod4Mask | ShiftMask | extra[m], root,
                       False, GrabModeAsync, GrabModeAsync);
         }
         XSync(dpy, False);
         if (g_x_error_count != before) {
-            fprintf(stderr, "interruptions: could not bind %s\n", names[k]);
+            fprintf(stderr, "tangent: could not bind %s\n", names[k]);
             all_ok = false;
         }
     }
@@ -564,13 +564,13 @@ int32_t it_platform_show_status(it_bytes text) {
         return 0;
     }
     if (have_program("zenity")) {
-        char *argv[] = {"zenity", "--info", "--title", "Interruptions", "--width", "540",
+        char *argv[] = {"zenity", "--info", "--title", "Tangent", "--width", "540",
                          "--text", buf, NULL};
         spawn_program("zenity", argv);
         return 1;
     }
     if (have_program("notify-send")) {
-        char *argv[] = {"notify-send", "--app-name", "Interruptions", "Interruptions", buf, NULL};
+        char *argv[] = {"notify-send", "--app-name", "Tangent", "Tangent", buf, NULL};
         spawn_program("notify-send", argv);
         return 1;
     }
@@ -604,7 +604,7 @@ int32_t it_platform_open_file(it_bytes path) {
         return 0;
     }
     if (!have_program("xdg-open")) {
-        fprintf(stderr, "interruptions: xdg-open not found; open %s\n", buf);
+        fprintf(stderr, "tangent: xdg-open not found; open %s\n", buf);
         return 0;
     }
     char *argv[] = {"xdg-open", buf, NULL};
@@ -673,7 +673,7 @@ static int x11_run_menu(Display *dpy) {
                                  CWOverrideRedirect | CWBackPixel | CWBorderPixel | CWEventMask,
                                  &attrs);
     if (!menu) return 0;
-    XStoreName(dpy, menu, "Interruptions Menu");
+    XStoreName(dpy, menu, "Tangent Menu");
     GC gc = XCreateGC(dpy, menu, 0, NULL);
     XFontStruct *font = XLoadQueryFont(dpy, "fixed");
     if (font) XSetFont(dpy, gc, font->fid);
@@ -776,7 +776,7 @@ static int x11_poll_events(void) {
                 x11_draw_tray();
             }
             if (g_tray_docked && !was_docked) {
-                fprintf(stderr, "interruptions: tray icon docked\n");
+                fprintf(stderr, "tangent: tray icon docked\n");
             }
         }
     }
@@ -825,7 +825,7 @@ static int32_t linux_init(bool headless) {
     g_caps = 0;
     g_dpy = XOpenDisplay(NULL);
     if (!g_dpy) {
-        fprintf(stderr, "interruptions: cannot open X display; tray and hotkeys unavailable\n");
+        fprintf(stderr, "tangent: cannot open X display; tray and hotkeys unavailable\n");
         return 0;
     }
     Window root = DefaultRootWindow(g_dpy);
@@ -871,7 +871,7 @@ static void win_add_tray(void) {
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = WM_IT_TRAY;
     nid.hIcon = g_icon;
-    wcscpy(nid.szTip, L"Interruptions - click for status");
+    wcscpy(nid.szTip, L"Tangent - click for status");
     if (Shell_NotifyIconW(NIM_ADD, &nid)) {
         g_caps |= IT_CAP_TRAY;
     } else {
@@ -981,23 +981,23 @@ static int32_t win_init(bool headless) {
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = win_wndproc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"InterruptionsTrayWindow";
+    wc.lpszClassName = L"TangentTrayWindow";
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return 0;
     }
-    g_hwnd = CreateWindowW(L"InterruptionsTrayWindow", L"Interruptions", 0, 0, 0, 0, 0,
+    g_hwnd = CreateWindowW(L"TangentTrayWindow", L"Tangent", 0, 0, 0, 0, 0,
                             NULL, NULL, inst, NULL);
     if (!g_hwnd) return 0;
     g_icon = LoadIconW(NULL, MAKEINTRESOURCEW(32512)); /* IDI_APPLICATION */
     win_add_tray();
 
-    if (RegisterHotKey(g_hwnd, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D') &&
-        RegisterHotKey(g_hwnd, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'I') &&
-        RegisterHotKey(g_hwnd, 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'P') &&
-        RegisterHotKey(g_hwnd, 4, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'R')) {
+    if (RegisterHotKey(g_hwnd, 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'D') &&
+        RegisterHotKey(g_hwnd, 2, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'I') &&
+        RegisterHotKey(g_hwnd, 3, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'P') &&
+        RegisterHotKey(g_hwnd, 4, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'R')) {
         g_caps |= IT_CAP_HOTKEYS;
     } else {
-        fprintf(stderr, "interruptions: could not register one or more global hotkeys\n");
+        fprintf(stderr, "tangent: could not register one or more global hotkeys\n");
     }
     if (WTSRegisterSessionNotification(g_hwnd, NOTIFY_FOR_THIS_SESSION)) {
         g_caps |= IT_CAP_LOCK;
@@ -1034,7 +1034,7 @@ int32_t it_platform_show_status(it_bytes text) {
     wchar_t *w = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
     if (!w) return 0;
     MultiByteToWideChar(CP_UTF8, 0, buf, -1, w, wlen);
-    MessageBoxW(NULL, w, L"Interruptions", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+    MessageBoxW(NULL, w, L"Tangent", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
     free(w);
     return 1;
 }

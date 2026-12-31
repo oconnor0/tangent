@@ -1,5 +1,5 @@
 // Event-log model and state-machine tests. Run with:
-//   TZ=UTC INTERRUPTIONS_HEADLESS=1 goose run model_test.goose
+//   TZ=UTC TANGENT_HEADLESS=1 goose run model_test.goose
 
 import std;
 import os;
@@ -10,7 +10,7 @@ import testutil;
 fn temp_log() -> u8[>..] {
     var p: u8[>..] = [];
     p.append(temp_dir());
-    p.append("/interruptions-model-");
+    p.append("/tangent-model-");
     format_int(p, platform::it_platform_process_id());
     p.append(".jsonl");
     return p;

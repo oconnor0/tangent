@@ -1,10 +1,11 @@
-# Interruptions
+# Tangent
 
 A cross-platform (Linux and Windows) tray application that tracks interruptions
-at work. It runs in the background with a system tray icon, binds global
-hotkeys for marking distractions, interruptions, pauses and resuming work,
-saves everything to a file, and generates a per-day HTML report with tables and
-graphs comparing work time against interruption time.
+at work: the tangents that pull you away from the task. It runs in the
+background with a system tray icon, binds global hotkeys for marking
+distractions, interruptions, pauses and resuming work, saves everything to a
+file, and generates a per-day HTML report with tables and graphs comparing work
+time against interruption time.
 
 It is written in [Goose](https://github.com/nickborko/goose) with a small C
 sidecar (`native.c`) for the OS integration Goose's standard library does not
@@ -14,11 +15,11 @@ hooks.
 ## Features
 
 - Runs in the background with a tray icon.
-- Global hotkeys:
-  - `Ctrl+Alt+D` — mark a distraction (instantaneous, no duration)
-  - `Ctrl+Alt+I` — begin an interruption
-  - `Ctrl+Alt+P` — begin a pause
-  - `Ctrl+Alt+R` — resume work (ends the current interruption or pause)
+- Global hotkeys (`Super` is the Windows key on Windows and `Mod4` on Linux):
+  - `Super+Shift+D` — mark a distraction (instantaneous, no duration)
+  - `Super+Shift+I` — begin an interruption
+  - `Super+Shift+P` — begin a pause
+  - `Super+Shift+R` — resume work (ends the current interruption or pause)
 - Left click the tray icon for a status dialog; right click opens a context menu
   with **Status**, **Show HTML**, and **Quit**.
 - **Show HTML** generates `summary.html` beside the data file and opens it in
@@ -53,37 +54,37 @@ hooks.
 
 ```sh
 # Build an executable
-goose build interruptions.goose -o interruptions
+goose build tangent.goose -o tangent
 
 # Run the tray daemon (background/tray app)
-./interruptions
+./tangent
 
 # Or run with an explicit data file
-./interruptions run --data /path/to/events.jsonl
+./tangent run --data /path/to/events.jsonl
 
-# Generate the HTML summary
-./interruptions summary --out interruptions-summary.html
+# Generate the HTML summary (default output: tangent-summary.html)
+./tangent summary --out tangent-summary.html
 
 # Generate just one day
-./interruptions summary --date 2026-12-30 --out 2026-12-30.html
+./tangent summary --date 2026-12-30 --out 2026-12-30.html
 
 # Status from the command line
-./interruptions status
+./tangent status
 ```
 
 The default data file is:
 
-- Linux: `$XDG_DATA_HOME/interruptions/events.jsonl`, falling back to
-  `$HOME/.local/share/interruptions/events.jsonl`.
-- Windows: `%LOCALAPPDATA%\interruptions\events.jsonl`, falling back to
-  `%USERPROFILE%\AppData\Local\interruptions\events.jsonl`.
+- Linux: `$XDG_DATA_HOME/tangent/events.jsonl`, falling back to
+  `$HOME/.local/share/tangent/events.jsonl`.
+- Windows: `%LOCALAPPDATA%\tangent\events.jsonl`, falling back to
+  `%USERPROFILE%\AppData\Local\tangent\events.jsonl`.
 
-Set `INTERRUPTIONS_DATA` to override the default data file.
+Set `TANGENT_DATA` to override the default data file.
 
 To keep it running in the background, start it from your desktop autostart
 (Linux) or a Startup shortcut (Windows), or with a shell like
-`./interruptions >/dev/null 2>&1 &`. On Windows the tray build detaches from
-its console window when started.
+`./tangent >/dev/null 2>&1 &`. On Windows the tray build detaches from its
+console window when started.
 
 ## Data file
 
@@ -144,7 +145,7 @@ Run the whole suite (all Goose tests plus the headless daemon/CLI smoke tests):
 sh test.sh
 ```
 
-The test suite runs with `INTERRUPTIONS_HEADLESS=1` and `TZ=UTC` and covers:
+The test suite runs with `TANGENT_HEADLESS=1` and `TZ=UTC` and covers:
 
 - Event-log JSON round trips and exact line format.
 - The state machine: distraction, interruption/pause start, resume, duplicate
@@ -175,8 +176,11 @@ verified on a live X11 display (MATE notification area): the daemon reported
 `tray=true hotkeys=true screen_lock=true`, logged `tray icon docked`, docked at
 27x22 with the orange pause icon drawn, and a synthetic right click opened the
 180x92 context menu (`Status`, `Show HTML`, `Quit`); selecting `Quit` exited
-cleanly. Global hotkey presses and live `Status` / `Show HTML` menu actions were
-not driven by the automated headless suite.
+cleanly. With the renamed `Tangent` hotkey set, the daemon again reported
+`hotkeys=true`, docked as `Tangent - working` at 27x22, and synthetic `d`, `i`,
+`p`, `r` KeyPress events produced `distraction`, `interruption`, `pause` and
+`resume` log entries. The live `Status` / `Show HTML` menu actions and the
+Windows runtime were not driven by the automated headless suite.
 
 ## Known limitations
 

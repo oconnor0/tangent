@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-TMP="${TMPDIR:-/tmp}/interruptions-daemon-test-$$"
+TMP="${TMPDIR:-/tmp}/tangent-daemon-test-$$"
 mkdir -p "$TMP"
 trap 'rm -rf -- "$TMP"' EXIT
 
@@ -13,8 +13,8 @@ fail() {
     exit 1
 }
 
-BIN="$TMP/interruptions"
-goose build interruptions.goose -o "$BIN" >/dev/null
+BIN="$TMP/tangent"
+goose build tangent.goose -o "$BIN" >/dev/null
 
 # 1. Headless run with a bounded loop: start + stop, status not running.
 DATA="$TMP/run.jsonl"
@@ -46,18 +46,18 @@ grep -q '"event":"shutdown","source":"signal"' "$DATA2" || fail "SIGTERM shutdow
 # 3. Default data path via XDG_DATA_HOME.
 XDG="$TMP/xdg"
 XDG_DATA_HOME="$XDG" "$BIN" run --headless --ticks 1 >"$TMP/xdg.out" 2>&1
-DEFAULT_LOG="$XDG/interruptions/events.jsonl"
+DEFAULT_LOG="$XDG/tangent/events.jsonl"
 [ -f "$DEFAULT_LOG" ] || fail "default data path not used"
 grep -q '"event":"start"' "$DEFAULT_LOG" || fail "default path start not logged"
 [ -f "$DEFAULT_LOG.status" ] || fail "default path status not written"
 
 # 4. Summary and status CLI wiring.
 "$BIN" summary --data "$DATA" --out "$TMP/summary.html" --now 1767229200 >"$TMP/summary.out" 2>&1
-grep -q '<h1>Interruptions Summary</h1>' "$TMP/summary.html" || fail "summary html missing heading"
+grep -q '<h1>Tangent Summary</h1>' "$TMP/summary.html" || fail "summary html missing heading"
 grep -q 'Daily Totals' "$TMP/summary.html" || fail "summary html missing table section"
 grep -q '<svg' "$TMP/summary.html" || fail "summary html missing graph"
 "$BIN" status --data "$DATA" >"$TMP/status.out" 2>&1
-grep -q 'Hotkeys: Ctrl+Alt+D' "$TMP/status.out" || fail "status output missing hotkeys"
+grep -q 'Hotkeys: Super+Shift+D' "$TMP/status.out" || fail "status output missing hotkeys"
 grep -q 'daemon: not running' "$TMP/status.out" || fail "status should report stopped daemon"
 
 # 5. Summary while a daemon is alive detects the running pid and extends the
@@ -73,7 +73,7 @@ done
 [ -f "$DATA3" ] || fail "live daemon never wrote its log"
 sleep 0.1
 "$BIN" summary --data "$DATA3" --out "$TMP/live.html" >"$TMP/live-summary.out" 2>&1
-grep -q 'Interruptions Summary' "$TMP/live.html" || fail "live summary missing heading"
+grep -q 'Tangent Summary' "$TMP/live.html" || fail "live summary missing heading"
 kill -TERM "$PID3"
 RC=0
 wait "$PID3" || RC=$?

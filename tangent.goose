@@ -1,9 +1,9 @@
-// Interruptions - a cross-platform work interruption tracker.
+// Tangent - a cross-platform work interruption tracker.
 //
-//   interruptions [run] [--data FILE] [--headless] [--ticks N]
-//   interruptions summary [--data FILE] [--out FILE] [--date YYYY-MM-DD] [--now TS]
-//   interruptions status [--data FILE]
-//   interruptions help
+//   tangent [run] [--data FILE] [--headless] [--ticks N]
+//   tangent summary [--data FILE] [--out FILE] [--date YYYY-MM-DD] [--now TS]
+//   tangent status [--data FILE]
+//   tangent help
 
 import std;
 import os;
@@ -20,7 +20,7 @@ fn resolve_data_path(opts: cli::Options) -> u8[>..] {
         return out;
     }
     var envp: u8[>..] = [];
-    if env("INTERRUPTIONS_DATA", envp) && envp.len > 0 {
+    if env("TANGENT_DATA", envp) && envp.len > 0 {
         return envp;
     }
     return platform::default_data_path();
@@ -46,20 +46,20 @@ fn run_help() -> i32 {
 fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
     var headless = opts.headless;
     var envh: u8[>..] = [];
-    if !headless && env("INTERRUPTIONS_HEADLESS", envh) && envh == "1" {
+    if !headless && env("TANGENT_HEADLESS", envh) && envh == "1" {
         headless = true;
     }
     let caps = platform::it_platform_init(headless, data_path);
     if !headless && caps == 0 {
-        write_stderr("interruptions: could not initialize tray, global hotkeys or screen lock detection\n");
+        write_stderr("tangent: could not initialize tray, global hotkeys or screen lock detection\n");
         platform::it_platform_shutdown();
         return 1;
     }
-    write_stdout(str("interruptions: data ", data_path, "\n"));
+    write_stdout(str("tangent: data ", data_path, "\n"));
     if headless {
-        write_stdout("interruptions: headless mode (no tray, hotkeys or screen lock detection)\n");
+        write_stdout("tangent: headless mode (no tray, hotkeys or screen lock detection)\n");
     } else {
-        write_stdout(str("interruptions: tray=", (caps & platform::CAP_TRAY) != 0,
+        write_stdout(str("tangent: tray=", (caps & platform::CAP_TRAY) != 0,
                           " hotkeys=", (caps & platform::CAP_HOTKEYS) != 0,
                           " screen_lock=", (caps & platform::CAP_LOCK) != 0, "\n"));
     }
@@ -67,7 +67,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
     var t = model::new_tracker();
     let start_ts = app::current_ts();
     if !app::emit(t, data_path, model::Kind.Start, model::Source.Cli, start_ts) {
-        write_stderr(str("interruptions: cannot write data file ", data_path, "\n"));
+        write_stderr(str("tangent: cannot write data file ", data_path, "\n"));
         platform::it_platform_shutdown();
         return 1;
     }
@@ -131,7 +131,7 @@ fn run_summary(opts: cli::Options, data_path: const u8[:]) -> i32 {
     if opts.has_out {
         out_path.append(opts.out_path);
     } else {
-        out_path.append("interruptions-summary.html");
+        out_path.append("tangent-summary.html");
     }
     var now = app::current_ts();
     var extend = false;
@@ -149,7 +149,7 @@ fn run_summary(opts: cli::Options, data_path: const u8[:]) -> i32 {
         date_filter.append(opts.date);
     }
     if !summary::generate_file(data_path, out_path, date_filter, now, extend) {
-        write_stderr("interruptions: failed to write summary\n");
+        write_stderr("tangent: failed to write summary\n");
         return 1;
     }
     write_stdout(str("wrote ", out_path, "\n"));
@@ -185,8 +185,8 @@ fn main() {
     let argv = args();
     let parsed = cli::parse_args(argv);
     if parsed.err != cli::ArgError.None {
-        write_stderr(str("interruptions: ", arg_error_text(parsed.err), ": ", parsed.arg, "\n"));
-        write_stderr("Run 'interruptions help' for usage.\n");
+        write_stderr(str("tangent: ", arg_error_text(parsed.err), ": ", parsed.arg, "\n"));
+        write_stderr("Run 'tangent help' for usage.\n");
         exit(2);
     }
     let opts = parsed.opts;

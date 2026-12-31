@@ -619,9 +619,9 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
 fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
                 markers: Marker[>..]&, data_path: const u8[:], generated_at: i64,
                 date_filter: const u8[:]) {
-    out.append("<!DOCTYPE html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>Interruptions Summary</title>\n<style>\n");
+    out.append("<!DOCTYPE html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width, initial-scale=1'>\n<title>Tangent Summary</title>\n<style>\n");
     write_css(out);
-    out.append("</style>\n</head>\n<body>\n<h1>Interruptions Summary</h1>\n<p class='meta'>Data: <code>");
+    out.append("</style>\n</head>\n<body>\n<h1>Tangent Summary</h1>\n<p class='meta'>Data: <code>");
     html_escape(out, data_path);
     out.append("</code> · Generated: ");
     format_datetime(out, generated_at);

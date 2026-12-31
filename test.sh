@@ -3,11 +3,11 @@
 set -eu
 cd "$(dirname "$0")"
 
-export INTERRUPTIONS_HEADLESS=1
+export TANGENT_HEADLESS=1
 export TZ=UTC
 
 echo "== goose check"
-goose check interruptions.goose
+goose check tangent.goose
 
 for t in *_test.goose; do
     [ -e "$t" ] || continue

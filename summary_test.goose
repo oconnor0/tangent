@@ -1,5 +1,5 @@
 // Summary aggregation and HTML generation tests. Run with:
-//   TZ=UTC INTERRUPTIONS_HEADLESS=1 goose run summary_test.goose
+//   TZ=UTC TANGENT_HEADLESS=1 goose run summary_test.goose
 
 import std;
 import os;
@@ -43,8 +43,8 @@ fn check_escape() {
 }
 
 fn check_summary_path() {
-    let p = summary::summary_path("/home/u/.local/share/interruptions/events.jsonl");
-    testutil::check(p == "/home/u/.local/share/interruptions/summary.html",
+    let p = summary::summary_path("/home/u/.local/share/tangent/events.jsonl");
+    testutil::check(p == "/home/u/.local/share/tangent/summary.html",
                     "summary_path is sibling summary.html");
     let p2 = summary::summary_path("events.jsonl");
     testutil::check(p2 == "summary.html", "summary_path without a directory");
@@ -85,7 +85,7 @@ fn check_main_day_html() {
     testutil::check(summary::generate_file(path, html_path, "", day0 + 40000, false),
                     "generate HTML");
     let html = read_all(html_path);
-    has_text(html, "<h1>Interruptions Summary</h1>", "title heading");
+    has_text(html, "<h1>Tangent Summary</h1>", "title heading");
     has_text(html, "Daily Totals", "totals section");
     has_text(html, "Work vs Interruption Time", "chart section");
     has_text(html, "Daily Detail", "detail section");

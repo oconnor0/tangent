@@ -14,7 +14,7 @@ fn current_ts() -> i64 {
 
 fn update_tooltip(t: model::Tracker) {
     var text: u8[>..] = [];
-    text.append("Interruptions - ");
+    text.append("Tangent - ");
     text.append(model::phase_name(t.phase));
     platform::it_platform_set_tooltip(text);
 }
@@ -35,7 +35,7 @@ fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
 fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
                extend_today: bool) -> u8[>..] {
     var out: u8[>..] = [];
-    out.append("Interruptions\n");
+    out.append("Tangent\n");
     out.append("State: ");
     out.append(model::phase_name(t.phase));
     if t.phase != model::Phase.Idle {
@@ -73,7 +73,7 @@ fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
     out.append(" interruptions, ");
     format_int(out, t.pauses);
     out.append(" pauses\n");
-    out.append("Hotkeys: Ctrl+Alt+D distraction | Ctrl+Alt+I interruption | Ctrl+Alt+P pause | Ctrl+Alt+R resume\n");
+    out.append("Hotkeys: Super+Shift+D distraction | Super+Shift+I interruption | Super+Shift+P pause | Super+Shift+R resume\n");
     out.append("Data: ");
     out.append(data_path);
     return out;

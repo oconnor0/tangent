@@ -1,5 +1,5 @@
 // Native platform layer tests in headless mode. Run with:
-//   TZ=UTC INTERRUPTIONS_HEADLESS=1 goose run native_test.goose
+//   TZ=UTC TANGENT_HEADLESS=1 goose run native_test.goose
 
 import std;
 import os;
@@ -30,12 +30,12 @@ fn check_process_and_platform() {
 fn check_default_path_and_dirs() {
     let p = platform::default_data_path();
     testutil::check(p.len > 0, "default data path is not empty");
-    testutil::check(find(p, "interruptions") >= 0, "default path mentions interruptions");
+    testutil::check(find(p, "tangent") >= 0, "default path mentions tangent");
     testutil::check(ends_with(p, "events.jsonl"), "default path ends in events.jsonl");
 
     var dir: u8[>..] = [];
     dir.append(temp_dir());
-    dir.append("/interruptions-native-");
+    dir.append("/tangent-native-");
     format_int(dir, platform::it_platform_process_id());
     var target: u8[>..] = [];
     target.append(dir);
@@ -83,7 +83,7 @@ fn check_headless_lifecycle() {
                     "headless show_status does not spawn a dialog");
     testutil::check(platform::it_platform_set_tooltip("tooltip") == 0,
                     "headless set_tooltip is a no-op");
-    testutil::check(platform::it_platform_open_file("/tmp/interruptions-show.html") == 0,
+    testutil::check(platform::it_platform_open_file("/tmp/tangent-show.html") == 0,
                     "headless open_file does not spawn a browser");
     platform::it_platform_shutdown();
     testutil::check(platform::it_platform_poll() == platform::EV_NONE, "shutdown leaves poll empty");

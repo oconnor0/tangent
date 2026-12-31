@@ -1,4 +1,4 @@
-// Command-line parsing for the Interruptions tracker.
+// Command-line parsing for the Tangent tracker.
 
 namespace cli;
 
@@ -128,22 +128,22 @@ fn parse_args(argv) -> Parsed {
 }
 
 fn usage_text(out: u8[>..]&) {
-    out.append("interruptions - track interruptions at work\n");
+    out.append("tangent - track interruptions at work\n");
     out.append("\n");
     out.append("Usage:\n");
-    out.append("  interruptions [run] [--data FILE] [--headless] [--ticks N]\n");
-    out.append("  interruptions summary [--data FILE] [--out FILE] [--date YYYY-MM-DD] [--now UNIX_SECONDS]\n");
-    out.append("  interruptions status [--data FILE]\n");
-    out.append("  interruptions help\n");
+    out.append("  tangent [run] [--data FILE] [--headless] [--ticks N]\n");
+    out.append("  tangent summary [--data FILE] [--out FILE] [--date YYYY-MM-DD] [--now UNIX_SECONDS]\n");
+    out.append("  tangent status [--data FILE]\n");
+    out.append("  tangent help\n");
     out.append("\n");
     out.append("Global hotkeys (run mode):\n");
-    out.append("  Ctrl+Alt+D  mark a distraction (instant)\n");
-    out.append("  Ctrl+Alt+I  begin an interruption\n");
-    out.append("  Ctrl+Alt+P  begin a pause\n");
-    out.append("  Ctrl+Alt+R  resume work\n");
+    out.append("  Super+Shift+D  mark a distraction (instant)\n");
+    out.append("  Super+Shift+I  begin an interruption\n");
+    out.append("  Super+Shift+P  begin a pause\n");
+    out.append("  Super+Shift+R  resume work\n");
     out.append("\n");
     out.append("Tray icon: left click shows status; right click opens the menu\n");
     out.append("  (Status, Show HTML, Quit).\n");
-    out.append("Default data file: $XDG_DATA_HOME/interruptions/events.jsonl on Linux,\n");
-    out.append("  %LOCALAPPDATA%\\interruptions\\events.jsonl on Windows (or $INTERRUPTIONS_DATA).\n");
+    out.append("Default data file: $XDG_DATA_HOME/tangent/events.jsonl on Linux,\n");
+    out.append("  %LOCALAPPDATA%\\tangent\\events.jsonl on Windows (or $TANGENT_DATA).\n");
 }
