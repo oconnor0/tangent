@@ -119,6 +119,10 @@ fn check_headless_lifecycle() {
                     "set tray tomato");
     testutil::check(platform::tray_state() == platform::TRAY_TOMATO,
                     "displayed tray tomato");
+    testutil::check(platform::set_tray_state(platform::TRAY_TOMATO_DONE) == 1,
+                    "set tray tomato done");
+    testutil::check(platform::tray_state() == platform::TRAY_TOMATO_DONE,
+                    "displayed tray tomato done");
     testutil::check(platform::set_tray_state(99) == 0, "invalid tray state rejected");
     testutil::check(platform::set_tray_state(platform::TRAY_WORKING) == 1,
                     "restore tray working");
@@ -171,7 +175,7 @@ fn check_shape_geometry() {
         }
     }
     testutil::check_eq_i64(distraction_count, 75, "ellipsis is three 5x5 square dots");
-    for st in [platform::TRAY_PAUSED, platform::TRAY_DISTRACTION,
+    for st in [platform::TRAY_PAUSED, platform::TRAY_DISTRACTION, platform::TRAY_TOMATO,
                 platform::TRAY_NOTICE_INSTALL, platform::TRAY_NOTICE_UNINSTALL,
                 platform::TRAY_NOTICE_ERROR] {
         for y in 22 {

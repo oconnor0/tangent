@@ -53,28 +53,30 @@ fn check_tomatoes() {
     add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, day0 + 3610);
     add(text, t, model::Kind.TomatoDone, model::Source.Timer, day0 + 5110);
     add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, day0 + 5200);
-    add(text, t, model::Kind.Pause, model::Source.Hotkey, day0 + 5260);
-    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 5320);
+    add(text, t, model::Kind.Distraction, model::Source.Hotkey, day0 + 5260);
     add(text, t, model::Kind.TomatoDone, model::Source.Timer, day0 + 6700);
     add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, day0 + 6800);
     add(text, t, model::Kind.Idle, model::Source.Hotkey, day0 + 6900);
-    add(text, t, model::Kind.Stop, model::Source.Cli, day0 + 7000);
+    add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, day0 + 7000);
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, day0 + 7050);
+    add(text, t, model::Kind.Stop, model::Source.Cli, day0 + 7100);
     testutil::check(model::append_log(path, text), "write tomato log");
-    let day, found = summary::today_summary(path, day0 + 7100, false);
+    let day, found = summary::today_summary(path, day0 + 7150, false);
     testutil::check(found, "tomato day found");
+    testutil::check_eq_i64(day.tomato_started, 4, "four started tomatoes");
     testutil::check_eq_i64(day.tomato_completed, 2, "two completed tomatoes");
     testutil::check_eq_i64(day.tomato_uninterrupted, 1, "one uninterrupted tomato");
     testutil::check_eq_i64(day.tomato_interrupted, 1, "one interrupted tomato");
-    testutil::check_eq_i64(day.tomato_abandoned, 1, "one abandoned tomato");
+    testutil::check_eq_i64(day.tomato_abandoned, 2, "two abandoned tomatoes");
 
     let html_path = with_suffix(base, ".html");
-    testutil::check(summary::generate_file(path, html_path, "", day0 + 7100, false),
+    testutil::check(summary::generate_file(path, html_path, "", day0 + 7150, false),
                     "generate tomato HTML");
     let html = read_all(html_path);
     has_text(html, "<h2>Tomatoes</h2>", "tomatoes section");
     has_text(html, "<th class='num'>Started</th><th class='num'>Completed</th><th class='num'>Uninterrupted</th><th class='num'>Interrupted</th><th class='num'>Abandoned</th>",
               "tomato display columns");
-    has_text(html, "<td>2026-01-01</td><td class='num'>3</td><td class='num'>2</td><td class='num'>1</td><td class='num'>1</td><td class='num'>1</td>",
+    has_text(html, "<td>2026-01-01</td><td class='num'>4</td><td class='num'>2</td><td class='num'>1</td><td class='num'>1</td><td class='num'>2</td>",
               "tomato counts per day");
     has_text(html, "<title>Tomatoes 50m 00s</title>", "completed tomatoes overlaid on daily chart");
     has_text(html, "<title>Tomato interrupted ", "interrupted tomato marked in timeline");

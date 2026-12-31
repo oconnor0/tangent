@@ -39,8 +39,10 @@ let TRAY_NOTICE_INSTALL:   i32 = 5;
 let TRAY_NOTICE_UNINSTALL: i32 = 6;
 let TRAY_NOTICE_ERROR:     i32 = 7;
 let TRAY_TOMATO:           i32 = 8;
+let TRAY_TOMATO_DONE:      i32 = 9;
 
-let TRAY_FLASH_SECONDS: i64 = 3;
+let TRAY_FLASH_SECONDS:        i64 = 3;
+let TOMATO_DONE_FLASH_SECONDS: i64 = 5;
 
 let SHAPE_DASH = 0;
 let SHAPE_PLAY = 1;
@@ -51,6 +53,7 @@ let SHAPE_EJECT_DOWN = 5;
 let SHAPE_EJECT_UP = 6;
 let SHAPE_BANG = 7;
 let SHAPE_TOMATO = 8;
+let SHAPE_CHECK = 9;
 
 var tray_state_value: i32 = TRAY_IDLE;
 
@@ -165,7 +168,31 @@ fn shape_for_state(state: i32) -> i32 {
     if state == TRAY_NOTICE_UNINSTALL { return SHAPE_EJECT_UP; }
     if state == TRAY_NOTICE_ERROR { return SHAPE_BANG; }
     if state == TRAY_TOMATO { return SHAPE_TOMATO; }
+    if state == TRAY_TOMATO_DONE { return SHAPE_CHECK; }
     return SHAPE_DASH;
+}
+
+fn near_segment(px: i64, py: i64, x1: i64, y1: i64, x2: i64, y2: i64,
+                 r: i64) -> bool {
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let vx = px - x1;
+    let vy = py - y1;
+    let len2 = dx * dx + dy * dy;
+    if len2 == 0 {
+        return vx * vx + vy * vy <= r * r;
+    }
+    let dot = vx * dx + vy * dy;
+    if dot <= 0 {
+        return vx * vx + vy * vy <= r * r;
+    }
+    if dot >= len2 {
+        let wx = px - x2;
+        let wy = py - y2;
+        return wx * wx + wy * wy <= r * r;
+    }
+    let cross = vx * dy - vy * dx;
+    return cross * cross <= r * r * len2;
 }
 
 // Whether the glyph covers pixel (x, y) in a w x h icon. Both the X11 and
@@ -280,29 +307,32 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
     if shape == SHAPE_TOMATO {
         var stem_h = glyph_h * 18 / 100;
         if stem_h < 2 { stem_h = 2; }
-        var body_h = glyph_h - stem_h;
-        if body_h < 4 { body_h = 4; }
-        var body_w = s * 62 / 100;
-        if body_w < 6 { body_w = 6; }
-        let rx = body_w / 2;
-        let ry = body_h / 2;
-        let body_cy = gy0 + stem_h + (body_h - 1) / 2;
+        var diameter = glyph_h - stem_h;
+        if diameter < 4 { diameter = 4; }
+        let radius = diameter / 2;
+        let body_cy = gy1 - radius;
         var adx = cx - x;
         if x > cx { adx = x - cx; }
         let dy = y - body_cy;
-        if adx <= rx && y >= body_cy - ry && y <= body_cy + ry {
-            if adx * adx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry {
-                return true;
-            }
+        if adx * adx + dy * dy <= radius * radius { return true; }
+        // tiny triangle stem on top, pointing up
+        if y >= gy0 && y <= gy0 + stem_h - 1 {
+            let span = y - gy0;
+            if adx <= span { return true; }
         }
-        var stem_w = s * 9 / 100;
-        if stem_w < 2 { stem_w = 2; }
-        let stem_half = stem_w / 2;
-        if adx <= stem_half && y >= gy0 && y < gy0 + stem_h { return true; }
-        var leaf_w = s * 16 / 100;
-        if leaf_w < 3 { leaf_w = 3; }
-        if y >= gy0 && y < gy0 + stem_h && x >= cx + 1 && x < cx + 1 + leaf_w { return true; }
         return false;
+    }
+    if shape == SHAPE_CHECK {
+        var r = glyph_h / 10;
+        if r < 1 { r = 1; }
+        let p1x = cx - glyph_h * 3 / 8;
+        let p1y = gy0 + glyph_h * 4 / 8;
+        let p2x = cx - glyph_h / 8;
+        let p2y = gy0 + glyph_h * 7 / 8;
+        let p3x = cx + glyph_h * 3 / 8;
+        let p3y = gy0 + glyph_h * 1 / 8;
+        if near_segment(x, y, p1x, p1y, p2x, p2y, r) { return true; }
+        return near_segment(x, y, p2x, p2y, p3x, p3y, r);
     }
     // idle dash
     var dw = s * 52 / 100 + 1;
@@ -333,7 +363,7 @@ fn build_tray_mask(state: i32, w: i64, h: i64) -> u8[>..] {
 }
 
 fn set_tray_state(state: i32) -> i32 {
-    if state < TRAY_WORKING || state > TRAY_TOMATO { return 0; }
+    if state < TRAY_WORKING || state > TRAY_TOMATO_DONE { return 0; }
     tray_state_value = state;
     var w: i32 = 0;
     var h: i32 = 0;

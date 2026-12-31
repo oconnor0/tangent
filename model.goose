@@ -222,22 +222,22 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
         },
         Interruption => {
             if t.phase == Phase.Interrupted { return false; }
+            abandon_tomato_log(out, t, source, ts);
             format_event_line(out, Event { ts: ts, kind: Kind.Interruption, source: source });
             t.phase = Phase.Interrupted;
             t.since = ts;
             t.auto_paused = false;
             t.interruptions += 1;
-            if t.tomato_active { t.tomato_interrupted = true; }
             return true;
         },
         Pause => {
             if t.phase == Phase.Paused { return false; }
+            abandon_tomato_log(out, t, source, ts);
             format_event_line(out, Event { ts: ts, kind: Kind.Pause, source: source });
             t.phase = Phase.Paused;
             t.since = ts;
             t.auto_paused = logic_is_lock(source);
             t.pauses += 1;
-            if t.tomato_active { t.tomato_interrupted = true; }
             return true;
         },
         Resume => {
@@ -306,6 +306,7 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
             return true;
         },
         Lock => {
+            abandon_tomato_log(out, t, source, ts);
             format_event_line(out, Event { ts: ts, kind: Kind.Lock, source: source });
             if t.phase == Phase.Working {
                 format_event_line(out, Event { ts: ts, kind: Kind.Pause, source: Source.Lock });
@@ -313,7 +314,6 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
                 t.since = ts;
                 t.auto_paused = true;
                 t.pauses += 1;
-                if t.tomato_active { t.tomato_interrupted = true; }
             } else if t.phase == Phase.Paused && t.auto_paused {
                 // already auto-paused by an earlier lock signal
             } else {

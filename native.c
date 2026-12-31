@@ -91,7 +91,8 @@ enum {
     IT_TRAY_NOTICE_INSTALL = 5,
     IT_TRAY_NOTICE_UNINSTALL = 6,
     IT_TRAY_NOTICE_ERROR = 7,
-    IT_TRAY_TOMATO = 8
+    IT_TRAY_TOMATO = 8,
+    IT_TRAY_TOMATO_DONE = 9
 };
 
 /* Event codes produced by hotkey ids 1..6 / X11 keycodes 0..5. */
@@ -385,6 +386,7 @@ static const char *x11_state_color(int state) {
     if (state == IT_TRAY_NOTICE_UNINSTALL) return IT_COLOR_NOTICE_UNINSTALL_HEX;
     if (state == IT_TRAY_NOTICE_ERROR) return IT_COLOR_NOTICE_ERROR_HEX;
     if (state == IT_TRAY_TOMATO) return IT_COLOR_TOMATO_HEX;
+    if (state == IT_TRAY_TOMATO_DONE) return IT_COLOR_WORKING_HEX;
     return IT_COLOR_WORKING_HEX;
 }
 
@@ -1279,6 +1281,7 @@ static HICON win_make_state_icon(int state) {
     else if (state == IT_TRAY_NOTICE_UNINSTALL) bg = 0xFF455a64u;
     else if (state == IT_TRAY_NOTICE_ERROR) bg = 0xFFc62828u;
     else if (state == IT_TRAY_TOMATO) bg = 0xFFc62828u;
+    else if (state == IT_TRAY_TOMATO_DONE) bg = 0xFF2e7d32u;
     else bg = 0xFF2e7d32u;
     const uint32_t fg = 0xFFFFFFFFu;
 
@@ -1907,7 +1910,7 @@ void it_platform_tray_size(int32_t *w, int32_t *h) {
 }
 
 int32_t it_platform_set_tray_mask(int32_t state, int32_t w, int32_t h, it_bytes mask) {
-    if (state < IT_TRAY_WORKING || state > IT_TRAY_TOMATO) return 0;
+    if (state < IT_TRAY_WORKING || state > IT_TRAY_TOMATO_DONE) return 0;
     if (w < 1 || h < 1 || w > IT_TRAY_MASK_MAX || h > IT_TRAY_MASK_MAX) return 0;
     if (mask.len < (int64_t)w * (int64_t)h) return 0;
     g_tray_state = (int)state;

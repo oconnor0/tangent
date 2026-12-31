@@ -62,19 +62,31 @@ fn check_tomato_state() {
                     "distraction interrupts tomato without holding timer");
     testutil::check(model::apply(lines, t, model::Kind.Pause, model::Source.Hotkey, 200),
                     "tomato pause");
-    testutil::check(t.tomato_active && t.tomato_interrupted && t.tomato_deadline == 1600,
-                    "pause marks interrupted and keeps wall-clock deadline");
+    testutil::check(!t.tomato_active && t.phase == model::Phase.Paused,
+                    "pause abandons tomato");
     testutil::check(model::apply(lines, t, model::Kind.TomatoStart, model::Source.Hotkey, 210),
                     "tomato start from paused resumes");
-    testutil::check(t.phase == model::Phase.Working && t.tomato_active,
-                    "resumed active tomato");
-    testutil::check(model::apply(lines, t, model::Kind.TomatoDone, model::Source.Timer, 1600),
-                    "tomato done");
+    testutil::check(t.phase == model::Phase.Working && t.tomato_active &&
+                     t.tomato_deadline == 1710,
+                    "tomato start from paused starts fresh timer");
+    testutil::check(model::apply(lines, t, model::Kind.Interruption, model::Source.Hotkey, 220),
+                    "tomato interruption");
+    testutil::check(!t.tomato_active && t.phase == model::Phase.Interrupted,
+                    "interruption abandons tomato");
+    testutil::check(model::apply(lines, t, model::Kind.Resume, model::Source.Hotkey, 230),
+                    "resume after tomato interruption");
+    testutil::check(model::apply(lines, t, model::Kind.TomatoStart, model::Source.Hotkey, 240),
+                    "third tomato start");
+    testutil::check(model::apply(lines, t, model::Kind.Distraction, model::Source.Hotkey, 250),
+                    "third tomato distraction");
+    testutil::check(t.tomato_interrupted, "third tomato marked interrupted");
+    testutil::check(model::apply(lines, t, model::Kind.TomatoDone, model::Source.Timer, 1740),
+                    "third tomato done");
     testutil::check(!t.tomato_active && t.phase == model::Phase.Working,
                     "tomato done leaves working");
-    testutil::check(model::apply(lines, t, model::Kind.TomatoStart, model::Source.Hotkey, 1700),
-                    "second tomato start");
-    testutil::check(model::apply(lines, t, model::Kind.Idle, model::Source.Hotkey, 1710),
+    testutil::check(model::apply(lines, t, model::Kind.TomatoStart, model::Source.Hotkey, 1800),
+                    "fourth tomato start");
+    testutil::check(model::apply(lines, t, model::Kind.Idle, model::Source.Hotkey, 1810),
                     "idle abandons tomato");
     testutil::check(!t.tomato_active && t.phase == model::Phase.Idle,
                     "idle clears tomato");

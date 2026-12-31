@@ -68,7 +68,8 @@ hooks.
   | Paused | blue `#1565c0` | pause bars |
   | Distraction | purple `#8e24aa` | ellipsis (three square dots) flash for 3 seconds, then back to the underlying state |
   | Idle | blue-gray `#546e7a` | dash |
-  | Tomato | red `#c62828` | tomato (white oval body with stem and leaf), 25-minute timer |
+  | Tomato | red `#c62828` | white circle with a tiny upward-pointing triangle on top, 25-minute timer |
+  | Tomato done | green `#2e7d32` | white checkmark flash for 5 seconds |
   | Install notice | teal `#00695c` | flipped eject arrow (down triangle over bar) for 3 seconds |
   | Uninstall notice | slate `#455a64` | eject arrow (up triangle over bar) for 3 seconds |
   | Error notice | red `#c62828` | exclamation mark for 3 seconds |
@@ -207,11 +208,11 @@ span should be extended to the current time.
   `paused → interruption (2s) → resume` keeps the pause running until the
   resume. System transitions (lock/unlock/shutdown) are not collapsed. The raw
   JSONL log still records the original events.
-- A tomato is a 25-minute wall-clock substate of Working. Pause, interruption
-  and distraction do not stop or abort the timer; they mark the tomato
-  interrupted. Idle/Stop/Shutdown/Logoff abandon it. Completed tomatoes are
-  counted on the local day of `tomato_done`. A strict variant that abandons a
-  tomato on pause/interruption is not the default.
+- A tomato is a 25-minute wall-clock substate of Working. Pause, Interruption and
+  Lock abandon it; Distraction marks it interrupted without stopping the timer.
+  Idle/Stop/Shutdown/Logoff also abandon it. Completed tomatoes are counted on
+  the local day of `tomato_done`. At completion the tray flashes a green
+  checkmark for 5 seconds, then returns to the underlying state.
 
 The generated HTML has:
 

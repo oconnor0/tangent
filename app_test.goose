@@ -217,21 +217,31 @@ fn check_tomato_status() {
     testutil::check(find(text, "Tomato: active") >= 0, "status shows active tomato");
     testutil::check(find(text, "23m 20s remaining") >= 0, "status shows tomato remaining");
     let _ = app::emit(t, path, model::Kind.Pause, model::Source.Hotkey, t0 + 100);
-    testutil::check(t.tomato_interrupted, "pause marks tomato interrupted");
-    testutil::check(platform::tray_state() == platform::TRAY_PAUSED, "tray paused during tomato");
+    testutil::check(!t.tomato_active && t.phase == model::Phase.Paused,
+                    "pause abandons tomato");
+    testutil::check(platform::tray_state() == platform::TRAY_PAUSED,
+                    "tray paused after abandoning tomato");
     let text2 = app::status_text(t, path, t0 + 200, false);
-    testutil::check(find(text2, "Tomato: active (interrupted)") >= 0,
-                    "status shows interrupted tomato");
-    let _ = app::emit(t, path, model::Kind.Resume, model::Source.Hotkey, t0 + 200);
+    testutil::check(find(text2, "Tomato: active") < 0,
+                    "status hides abandoned tomato");
+    let _ = app::emit(t, path, model::Kind.TomatoStart, model::Source.Hotkey, t0 + 200);
+    testutil::check(t.phase == model::Phase.Working && t.tomato_active,
+                    "tomato auto-resumes from pause");
     testutil::check(platform::tray_state() == platform::TRAY_TOMATO,
-                    "tray tomato after resume");
-    let _ = app::emit(t, path, model::Kind.TomatoDone, model::Source.Timer, t0 + 1500);
+                    "tray tomato after auto-resume");
+    let _ = app::emit(t, path, model::Kind.Distraction, model::Source.Hotkey, t0 + 300);
+    testutil::check(t.tomato_active && t.tomato_interrupted,
+                    "distraction marks tomato interrupted");
+    let text3 = app::status_text(t, path, t0 + 400, false);
+    testutil::check(find(text3, "Tomato: active (interrupted)") >= 0,
+                    "status shows interrupted tomato");
+    let _ = app::emit(t, path, model::Kind.TomatoDone, model::Source.Timer, t0 + 1700);
     testutil::check(!t.tomato_active && t.phase == model::Phase.Working,
                     "timer ends tomato and keeps working");
     testutil::check(platform::tray_state() == platform::TRAY_WORKING,
                     "tray working after tomato done");
-    let text3 = app::status_text(t, path, t0 + 1500, false);
-    testutil::check(find(text3, "Tomatoes: 1 started, 1 completed (0 uninterrupted, 1 interrupted), 0 abandoned") >= 0,
+    let text4 = app::status_text(t, path, t0 + 1700, false);
+    testutil::check(find(text4, "Tomatoes: 2 started, 1 completed (0 uninterrupted, 1 interrupted), 1 abandoned") >= 0,
                     "status shows tomato counts");
     cleanup(path);
 }

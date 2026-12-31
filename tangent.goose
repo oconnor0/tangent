@@ -84,6 +84,9 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
         if t.tomato_active && t.tomato_deadline > 0 && ts >= t.tomato_deadline {
             let _ = app::emit(t, data_path, model::Kind.TomatoDone, model::Source.Timer,
                                t.tomato_deadline);
+            let _ = platform::set_tray_state(platform::TRAY_TOMATO_DONE);
+            flash_state = platform::TRAY_TOMATO_DONE;
+            flash_until = ts + platform::TOMATO_DONE_FLASH_SECONDS;
             tomato_just_completed = true;
         }
         if ev == platform::EV_DISTRACTION {
