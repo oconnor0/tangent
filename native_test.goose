@@ -191,10 +191,10 @@ fn check_shape_geometry() {
         testutil::check_eq_i64(shape_height(st, 27, 22), 16, "notice symbol height is 16 of 22");
         testutil::check_eq_i64(shape_height(st, 32, 32), 24, "notice symbol height is 24 of 32");
     }
-    testutil::check_eq_i64(shape_height(platform::TRAY_TOMATO, 27, 22), 16,
-                            "tomato symbol height is 16 of 22");
-    testutil::check_eq_i64(shape_height(platform::TRAY_TOMATO, 32, 32), 24,
-                            "tomato symbol height is 24 of 32");
+    testutil::check_eq_i64(shape_height(platform::TRAY_TOMATO, 27, 22), 18,
+                            "tomato symbol height is 18 of 22");
+    testutil::check_eq_i64(shape_height(platform::TRAY_TOMATO, 32, 32), 26,
+                            "tomato symbol height is 26 of 32");
     // Stop square: 16x16 in the 27x22 slot (was too small before).
     var stop_count: i64 = 0;
     for y in 22 {

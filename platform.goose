@@ -309,15 +309,16 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         if stem_h < 2 { stem_h = 2; }
         var diameter = glyph_h - stem_h;
         if diameter < 4 { diameter = 4; }
-        let radius = diameter / 2;
-        let body_cy = gy1 - radius;
+        let radius = diameter / 2 + 1;
+        let body_cy = gy1 + 1 - radius;
         var adx = cx - x;
         if x > cx { adx = x - cx; }
         let dy = y - body_cy;
         if adx * adx + dy * dy <= radius * radius { return true; }
         // tiny triangle leaf on top, pointing down into the body
-        if y >= gy0 && y <= gy0 + stem_h - 1 {
-            let span = (gy0 + stem_h - 1) - y;
+        let tri_base = gy0 + stem_h - 2;
+        if y >= gy0 - 1 && y <= tri_base {
+            let span = tri_base - y;
             if adx <= span { return true; }
         }
         return false;
