@@ -231,8 +231,9 @@ The generated HTML has:
   covered.
 - Per-day detail, newest day first: a 24-hour timeline (with gray idle spans,
   red centered tomato bars and purple distraction markers) and a table of each
-  work/interruption/pause span, idle span, and distraction row (duration
-  `instant`) sorted into the timeline between the spans they distract from.
+  work/interruption/pause span, idle span, tomato row, and distraction row
+  (duration `instant`) sorted into the timeline between the spans they
+  distract from.
 
 ## Headless testing
 

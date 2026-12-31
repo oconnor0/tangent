@@ -32,14 +32,17 @@ struct TomatoSpan {
     start:       i64,
     end:         i64,
     interrupted: bool,
+    source:      model::Source,
 }
 
 struct DetailRow {
-    start:       i64,
-    end:         i64,
-    kind:        SpanKind,
-    distraction: bool,
-    source:      model::Source,
+    start:              i64,
+    end:                i64,
+    kind:               SpanKind,
+    distraction:        bool,
+    tomato:             bool,
+    tomato_interrupted: bool,
+    source:             model::Source,
 }
 
 struct DaySummary {
@@ -233,6 +236,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
     var tomato_active = false;
     var tomato_interrupted = false;
     var tomato_start_ts: i64 = 0;
+    var tomato_start_source = model::Source.Unknown;
 
     fn close_at(ts: i64) {
         if phase == model::Phase.Working {
@@ -316,6 +320,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                 tomato_active = true;
                 tomato_interrupted = false;
                 tomato_start_ts = ev.ts;
+                tomato_start_source = ev.source;
                 days[day_index].tomato_started += 1;
             },
             TomatoDone => {
@@ -330,6 +335,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                         start:       tomato_start_ts,
                         end:         ev.ts,
                         interrupted: tomato_interrupted,
+                        source:      tomato_start_source,
                     });
                     tomato_active = false;
                     tomato_interrupted = false;
@@ -580,7 +586,7 @@ fn write_css(out: u8[>..]&) {
     out.append("tfoot td { font-weight: 600; border-top: 2px solid #dfe4e9; }\n");
     out.append(".legend { display: flex; gap: 1.25rem; flex-wrap: wrap; margin: .25rem 0 .75rem; font-size: .9rem; color: #39424b; }\n");
     out.append(".swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -.05rem; }\n");
-    out.append(".work { background: #2e7d32; } .interruption { background: #c2410c; } .pause { background: #1565c0; } .distraction { background: #8e24aa; } .idle { background: #546e7a; }\n");
+    out.append(".work { background: #2e7d32; } .interruption { background: #c2410c; } .pause { background: #1565c0; } .distraction { background: #8e24aa; } .idle { background: #546e7a; } .tomato { background: #c62828; }\n");
     out.append(".dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; }\n");
     out.append(".muted { color: #66727e; font-weight: 400; font-size: .88em; }\n");
     out.append("svg { display: block; width: 100%; height: auto; font-family: inherit; }\n");
@@ -1004,29 +1010,55 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
 }
 
 fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
-                      markers: Marker[>..]&) -> DetailRow[>..] {
+                      markers: Marker[>..]&, tomatoes: TomatoSpan[>..]&) -> DetailRow[>..] {
     var rows: DetailRow[>..] = [];
     for seg in segments {
         if seg.day_start != day.day_start { continue; }
         rows.push(DetailRow {
-            start:       seg.start,
-            end:         seg.end,
-            kind:        seg.kind,
-            distraction: false,
-            source:      seg.source,
+            start:              seg.start,
+            end:                seg.end,
+            kind:               seg.kind,
+            distraction:        false,
+            tomato:             false,
+            tomato_interrupted: false,
+            source:             seg.source,
+        });
+    }
+    for tm in tomatoes {
+        let d_start = day.day_start;
+        let d_end = d_start + day_length(d_start);
+        if tm.end <= d_start || tm.start >= d_end { continue; }
+        var a = tm.start;
+        if a < d_start { a = d_start; }
+        var b = tm.end;
+        if b > d_end { b = d_end; }
+        if b <= a { continue; }
+        rows.push(DetailRow {
+            start:              a,
+            end:                b,
+            kind:               SpanKind.Work,
+            distraction:        false,
+            tomato:             true,
+            tomato_interrupted: tm.interrupted,
+            source:             tm.source,
         });
     }
     for m in markers {
         if m.day_start != day.day_start { continue; }
         rows.push(DetailRow {
-            start:       m.ts,
-            end:         m.ts,
-            kind:        SpanKind.Work,
-            distraction: true,
-            source:      m.source,
+            start:              m.ts,
+            end:                m.ts,
+            kind:               SpanKind.Work,
+            distraction:        true,
+            tomato:             false,
+            tomato_interrupted: false,
+            source:             m.source,
         });
     }
-    sort(rows) { a, b => a.start < b.start };
+    sort(rows) { a, b =>
+        if a.start != b.start { a.start < b.start }
+        else { !a.tomato && b.tomato }
+    };
     return rows;
 }
 
@@ -1048,7 +1080,7 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
     render_timeline(out, day, segments, markers, tomatoes);
 
     out.append("<table><thead><tr><th>Start</th><th>End</th><th>Kind</th><th>Source</th><th class='num'>Duration</th></tr></thead><tbody>");
-    let rows = build_detail_rows(day, segments, markers);
+    let rows = build_detail_rows(day, segments, markers, tomatoes);
     if rows.len == 0 {
         out.append("<tr><td colspan='5' class='empty'>No tracked spans</td></tr>");
     } else {
@@ -1061,6 +1093,14 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
                 out.append("</td><td><span class='dot distraction'></span>Distraction</td><td>");
                 html_escape(out, model::source_name(row.source));
                 out.append("</td><td class='num'>instant</td></tr>");
+            } else if row.tomato {
+                out.append("</td><td><span class='dot tomato'></span>Tomato");
+                if row.tomato_interrupted { out.append(" (interrupted)"); }
+                out.append("</td><td>");
+                html_escape(out, model::source_name(row.source));
+                out.append("</td><td class='num'>");
+                format_duration(out, row.end - row.start);
+                out.append("</td></tr>");
             } else {
                 out.append("</td><td><span class='dot ");
                 out.append(span_kind_class(row.kind));

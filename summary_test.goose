@@ -80,6 +80,9 @@ fn check_tomatoes() {
               "tomato counts per day");
     has_text(html, "<title>Tomatoes 50m 00s</title>", "completed tomatoes overlaid on daily chart");
     has_text(html, "<title>Tomato interrupted ", "interrupted tomato marked in timeline");
+    has_text(html, "<span class='dot tomato'></span>Tomato</td>", "tomato row in detail table");
+    has_text(html, "<span class='dot tomato'></span>Tomato (interrupted)</td>",
+              "interrupted tomato row in detail table");
     let _ = delete_file(path);
     let _ = delete_file(html_path);
 }
