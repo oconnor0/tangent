@@ -309,7 +309,7 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         if stem_h < 2 { stem_h = 2; }
         var diameter = glyph_h - stem_h;
         if diameter < 4 { diameter = 4; }
-        let radius = diameter / 2 + 1;
+        let radius = diameter / 2;
         let leaf_h = stem_h + 1;
         let total_h = leaf_h + radius * 2 + 1;
         var top_y = (h - total_h) / 2;
