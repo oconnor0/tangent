@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GOOSE_VERSION: v2026.8
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Build on the oldest runner the Goose compiler supports so the
+          # Linux binary works on glibc 2.35+ (Ubuntu 22.04 and newer).
+          - os: ubuntu-22.04
+            platform: linux-x64
+          - os: windows-latest
+            platform: windows-x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install X11 headers (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libx11-dev
+
+      - name: Install Goose (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/goose"
+          mkdir -p "$dest"
+          url="https://github.com/aardappel/goose/releases/download/${GOOSE_VERSION}/goose-${GOOSE_VERSION}-linux-x64.tar.gz"
+          curl -fsSL "$url" -o "$dest/goose.tar.gz"
+          tar -xzf "$dest/goose.tar.gz" -C "$dest"
+          bindir="$(dirname "$(find "$dest" -type f -name goose | head -n 1)")"
+          echo "$bindir" >> "$GITHUB_PATH"
+          "$bindir/goose" --version
+
+      - name: Install Goose (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = Join-Path $env:RUNNER_TEMP "goose"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $url = "https://github.com/aardappel/goose/releases/download/$env:GOOSE_VERSION/goose-$env:GOOSE_VERSION-windows-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$dest\goose.zip"
+          Expand-Archive -Path "$dest\goose.zip" -DestinationPath $dest -Force
+          $exe = Get-ChildItem -Path $dest -Filter goose.exe -Recurse | Select-Object -First 1
+          Add-Content -Path $env:GITHUB_PATH -Value $exe.DirectoryName
+          & $exe.FullName --version
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        run: sh test.sh
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/windows_test.ps1
+
+      - name: Build Linux binary
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          goose build tangent.goose -o dist/tangent-linux-x64
+          chmod +x dist/tangent-linux-x64
+          TANGENT_HEADLESS=1 ./dist/tangent-linux-x64 run --headless --ticks 1 --data "$RUNNER_TEMP/smoke.jsonl"
+
+      - name: Build Windows binary
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          goose build tangent.goose -o dist\tangent-windows-x64.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile "$env:RUNNER_TEMP\rcedit.exe"
+          & "$env:RUNNER_TEMP\rcedit.exe" dist\tangent-windows-x64.exe --set-icon assets\tangent.ico
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & dist\tangent-windows-x64.exe run --headless --ticks 1 --data "$env:RUNNER_TEMP\smoke.jsonl"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tangent-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum tangent-linux-x64 tangent-windows-x64.exe > SHA256SUMS
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: Tangent ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/tangent-linux-x64
+            dist/tangent-windows-x64.exe
+            dist/SHA256SUMS

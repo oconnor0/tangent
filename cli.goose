@@ -137,9 +137,9 @@ fn usage_text(out: u8[>..]&) {
     out.append("  tangent help\n");
     out.append("\n");
     out.append("Global hotkeys (run mode):\n");
-    out.append("  Super+Shift+D  mark a distraction (instant)\n");
-    out.append("  Super+Shift+I  begin an interruption\n");
-    out.append("  Super+Shift+P  begin a pause\n");
+    out.append("  Super+Shift+Q  mark a distraction (instant)\n");
+    out.append("  Super+Shift+W  begin an interruption\n");
+    out.append("  Super+Shift+E  begin a pause\n");
     out.append("  Super+Shift+R  resume work\n");
     out.append("\n");
     out.append("Tray icon: left click shows status; right click opens the menu\n");

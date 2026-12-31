@@ -57,7 +57,7 @@ grep -q '<h1>Tangent Summary</h1>' "$TMP/summary.html" || fail "summary html mis
 grep -q 'Daily Totals' "$TMP/summary.html" || fail "summary html missing table section"
 grep -q '<svg' "$TMP/summary.html" || fail "summary html missing graph"
 "$BIN" status --data "$DATA" >"$TMP/status.out" 2>&1
-grep -q 'Hotkeys: Super+Shift+D' "$TMP/status.out" || fail "status output missing hotkeys"
+grep -q 'Hotkeys: Super+Shift+Q' "$TMP/status.out" || fail "status output missing hotkeys"
 grep -q 'daemon: not running' "$TMP/status.out" || fail "status should report stopped daemon"
 
 # 5. Summary while a daemon is alive detects the running pid and extends the

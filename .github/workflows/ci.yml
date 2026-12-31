@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOOSE_VERSION: v2026.8
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install X11 headers (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libx11-dev
+
+      - name: Install Goose (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/goose"
+          mkdir -p "$dest"
+          url="https://github.com/aardappel/goose/releases/download/${GOOSE_VERSION}/goose-${GOOSE_VERSION}-linux-x64.tar.gz"
+          curl -fsSL "$url" -o "$dest/goose.tar.gz"
+          tar -xzf "$dest/goose.tar.gz" -C "$dest"
+          bindir="$(dirname "$(find "$dest" -type f -name goose | head -n 1)")"
+          echo "$bindir" >> "$GITHUB_PATH"
+          "$bindir/goose" --version
+
+      - name: Install Goose (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = Join-Path $env:RUNNER_TEMP "goose"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $url = "https://github.com/aardappel/goose/releases/download/$env:GOOSE_VERSION/goose-$env:GOOSE_VERSION-windows-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$dest\goose.zip"
+          Expand-Archive -Path "$dest\goose.zip" -DestinationPath $dest -Force
+          $exe = Get-ChildItem -Path $dest -Filter goose.exe -Recurse | Select-Object -First 1
+          Add-Content -Path $env:GITHUB_PATH -Value $exe.DirectoryName
+          & $exe.FullName --version
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        run: sh test.sh
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/windows_test.ps1

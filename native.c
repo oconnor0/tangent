@@ -440,8 +440,8 @@ static int x11_error_handler(Display *d, XErrorEvent *e) {
 static bool x11_grab_hotkeys(Display *dpy) {
     int screen = DefaultScreen(dpy);
     Window root = RootWindow(dpy, screen);
-    KeySym syms[4] = {XK_d, XK_i, XK_p, XK_r};
-    const char *names[4] = {"Super+Shift+D", "Super+Shift+I", "Super+Shift+P", "Super+Shift+R"};
+    KeySym syms[4] = {XK_q, XK_w, XK_e, XK_r};
+    const char *names[4] = {"Super+Shift+Q", "Super+Shift+W", "Super+Shift+E", "Super+Shift+R"};
     unsigned int extra[4] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
     XErrorHandler old = XSetErrorHandler(x11_error_handler);
     g_x_error_count = 0;
@@ -988,12 +988,15 @@ static int32_t win_init(bool headless) {
     g_hwnd = CreateWindowW(L"TangentTrayWindow", L"Tangent", 0, 0, 0, 0, 0,
                             NULL, NULL, inst, NULL);
     if (!g_hwnd) return 0;
-    g_icon = LoadIconW(NULL, MAKEINTRESOURCEW(32512)); /* IDI_APPLICATION */
+    HINSTANCE self = GetModuleHandleW(NULL);
+    g_icon = LoadIconW(self, MAKEINTRESOURCEW(1));
+    if (!g_icon) g_icon = LoadIconW(self, MAKEINTRESOURCEW(32512));
+    if (!g_icon) g_icon = LoadIconW(NULL, MAKEINTRESOURCEW(32512)); /* IDI_APPLICATION */
     win_add_tray();
 
-    if (RegisterHotKey(g_hwnd, 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'D') &&
-        RegisterHotKey(g_hwnd, 2, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'I') &&
-        RegisterHotKey(g_hwnd, 3, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'P') &&
+    if (RegisterHotKey(g_hwnd, 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'Q') &&
+        RegisterHotKey(g_hwnd, 2, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'W') &&
+        RegisterHotKey(g_hwnd, 3, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'E') &&
         RegisterHotKey(g_hwnd, 4, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'R')) {
         g_caps |= IT_CAP_HOTKEYS;
     } else {

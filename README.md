@@ -16,10 +16,14 @@ hooks.
 
 - Runs in the background with a tray icon.
 - Global hotkeys (`Super` is the Windows key on Windows and `Mod4` on Linux):
-  - `Super+Shift+D` — mark a distraction (instantaneous, no duration)
-  - `Super+Shift+I` — begin an interruption
-  - `Super+Shift+P` — begin a pause
+  - `Super+Shift+Q` — mark a distraction (instantaneous, no duration)
+  - `Super+Shift+W` — begin an interruption
+  - `Super+Shift+E` — begin a pause
   - `Super+Shift+R` — resume work (ends the current interruption or pause)
+
+  All four are left-hand chords: hold left Super with the thumb, left Shift
+  with the pinky, and tap Q/W/E/R with the other fingers. (S was avoided
+  because Windows reserves `Win+Shift+S` for Snipping Tool.)
 - Left click the tray icon for a status dialog; right click opens a context menu
   with **Status**, **Show HTML**, and **Quit**.
 - **Show HTML** generates `summary.html` beside the data file and opens it in
@@ -177,10 +181,55 @@ verified on a live X11 display (MATE notification area): the daemon reported
 27x22 with the orange pause icon drawn, and a synthetic right click opened the
 180x92 context menu (`Status`, `Show HTML`, `Quit`); selecting `Quit` exited
 cleanly. With the renamed `Tangent` hotkey set, the daemon again reported
-`hotkeys=true`, docked as `Tangent - working` at 27x22, and synthetic `d`, `i`,
-`p`, `r` KeyPress events produced `distraction`, `interruption`, `pause` and
+`hotkeys=true`, docked as `Tangent - working` at 27x22, and synthetic `q`, `w`,
+`e`, `r` KeyPress events produced `distraction`, `interruption`, `pause` and
 `resume` log entries. The live `Status` / `Show HTML` menu actions and the
 Windows runtime were not driven by the automated headless suite.
+
+## CI and releases
+
+Two GitHub Actions workflows are included:
+
+- `.github/workflows/ci.yml` runs on every push and pull request:
+  - **Linux**: installs `libx11-dev`, downloads the pinned Goose release, and
+    runs `sh test.sh`.
+  - **Windows**: downloads the pinned Goose release and runs
+    `tests/windows_test.ps1`, which builds every `*_test.goose` with
+    `goose build` (MSVC), runs it, then builds `tangent.exe` and checks a
+    headless start/stop smoke run.
+- `.github/workflows/release.yml` runs on tags matching `v*` (or manually):
+  - builds `tangent-linux-x64` on Ubuntu 22.04 (glibc 2.35+, the oldest
+    baseline the Goose compiler supports),
+  - builds `tangent-windows-x64.exe` on `windows-latest`,
+  - embeds `assets/tangent.ico` into the Windows executable with `rcedit`,
+  - smoke-tests each binary headlessly,
+  - uploads the binaries as run artifacts, and for tags publishes a GitHub
+    Release containing `tangent-linux-x64`, `tangent-windows-x64.exe` and
+    `SHA256SUMS`.
+
+To cut a release:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The Goose compiler version is pinned in the `GOOSE_VERSION` env value at the
+top of each workflow file (`v2026.8` at the time of writing).
+
+## Windows executable icon
+
+`assets/tangent.ico` is the app icon and matches the orange pause icon drawn
+by the X11 tray code. Goose's sidecar has no linker resource input, so a plain
+local `goose build tangent.goose -o tangent.exe` does **not** embed an icon
+into the PE file. At runtime the Windows tray loads the executable's icon
+resource if one is present (resource id `1` or `32512`) and otherwise falls
+back to the stock `IDI_APPLICATION` icon. The release workflow embeds the icon
+after the build with `rcedit`:
+
+```powershell
+rcedit-x64.exe tangent-windows-x64.exe --set-icon assets\tangent.ico
+```
 
 ## Known limitations
 

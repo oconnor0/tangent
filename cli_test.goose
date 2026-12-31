@@ -78,7 +78,7 @@ fn main() {
 
     var usage: u8[>..] = [];
     cli::usage_text(usage);
-    check(find(usage, "Super+Shift+D") >= 0, "usage lists distraction hotkey");
+    check(find(usage, "Super+Shift+Q") >= 0, "usage lists distraction hotkey");
     check(find(usage, "tangent summary") >= 0, "usage lists summary command");
 
     print("cli_test: ok (", checks, " checks)");

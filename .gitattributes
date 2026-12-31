@@ -3,6 +3,7 @@
 *.gif  binary
 *.jpg  binary
 *.png  binary
+*.ico  binary
 *.ttf  binary
 
 *.doc  binary

@@ -82,7 +82,7 @@ fn check_full_sequence() {
     testutil::check(find(text, "Distractions: 1") >= 0, "status distractions 1");
     testutil::check(find(text, "Session: 1 distractions, 1 interruptions, 2 pauses") >= 0,
                     "status session counts");
-    testutil::check(find(text, "Super+Shift+D") >= 0, "status lists hotkeys");
+    testutil::check(find(text, "Super+Shift+Q") >= 0, "status lists hotkeys");
     testutil::check(find(text, "Data: ") >= 0, "status shows data path");
 
     cleanup(path);
