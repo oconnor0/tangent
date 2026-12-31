@@ -219,7 +219,8 @@ The generated HTML has:
 - A per-day table: date, work, pauses, interruptions, tracked total, work
   share, distraction count, and idle time.
 - A **Daily Stats** table per day: work stretches, longest work stretch,
-  average work stretch, longest pause, longest interruption, and longest idle.
+  average work stretch, longest pause, longest interruption, longest idle, and
+  completed tomatoes.
 - A **Tomatoes** table per day: started, completed, uninterrupted, interrupted,
   and abandoned counts, with per-day and overall totals.
 - A stacked bar chart comparing work, pause, interruption and idle time per

@@ -185,6 +185,8 @@ fn check_main_day_html() {
               "daily totals idle is at the end");
     has_text(html, "<th class='num'>Longest pause</th><th class='num'>Longest interruption</th><th class='num'>Longest idle</th>",
               "daily stats order is pause, interruption, idle");
+    has_text(html, "Longest idle</th><th class='num'>Tomatoes</th>",
+              "daily stats includes completed tomatoes column");
     has_text(html, "<text x='880' y='12' text-anchor='end'>Work</text><text x='940' y='12' text-anchor='end'>Pause</text><text x='1000' y='12' text-anchor='end'>Int</text>",
               "chart columns order is work, pause, interruption");
     let pause_bar = find(html, "height='20' fill='#1565c0'");

@@ -647,13 +647,14 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
 }
 
 fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
-    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest pause</th><th class='num'>Longest interruption</th><th class='num'>Longest idle</th></tr></thead><tbody>");
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest pause</th><th class='num'>Longest interruption</th><th class='num'>Longest idle</th><th class='num'>Tomatoes</th></tr></thead><tbody>");
     var total_stretches: i64 = 0;
     var total_work:      i64 = 0;
     var max_work:        i64 = 0;
     var max_int:         i64 = 0;
     var max_pause:       i64 = 0;
     var max_idle:        i64 = 0;
+    var total_tomatoes:  i64 = 0;
     for d in days {
         total_stretches += d.work_stretches;
         total_work += d.work;
@@ -661,6 +662,7 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
         if d.longest_interruption > max_int { max_int = d.longest_interruption; }
         if d.longest_pause > max_pause { max_pause = d.longest_pause; }
         if d.longest_idle > max_idle { max_idle = d.longest_idle; }
+        total_tomatoes += d.tomato_completed;
         out.append("<tr><td>");
         format_date(out, d.day_start);
         out.append("</td><td class='num'>");
@@ -676,6 +678,8 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
         format_duration(out, d.longest_interruption);
         out.append("</td><td class='num'>");
         format_duration(out, d.longest_idle);
+        out.append("</td><td class='num'>");
+        format_int(out, d.tomato_completed, 10, 0, ' ');
         out.append("</td></tr>");
     }
     out.append("</tbody><tfoot><tr><td>Overall</td><td class='num'>");
@@ -691,6 +695,8 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
     format_duration(out, max_int);
     out.append("</td><td class='num'>");
     format_duration(out, max_idle);
+    out.append("</td><td class='num'>");
+    format_int(out, total_tomatoes, 10, 0, ' ');
     out.append("</td></tr></tfoot></table>");
 }
 
