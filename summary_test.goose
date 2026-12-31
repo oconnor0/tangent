@@ -42,6 +42,16 @@ fn check_escape() {
     testutil::check(esc == "&lt;a&amp;b&gt;&quot;&#39;", "html_escape escapes markup characters");
 }
 
+fn check_version_link() {
+    var tagged: u8[>..] = [];
+    summary::format_version(tagged, "v7", "v7 (ab12de)");
+    testutil::check(tagged == "<a href='https://github.com/oconnor0/tangent/releases/tag/v7'>v7 (ab12de)</a>",
+                    "tagged version links to the GitHub release");
+    var untagged: u8[>..] = [];
+    summary::format_version(untagged, "", "ab12de");
+    testutil::check(untagged == "ab12de", "untagged version is plain text");
+}
+
 fn check_summary_path() {
     let p = summary::summary_path("/home/u/.local/share/tangent/events.jsonl");
     testutil::check(p == "/home/u/.local/share/tangent/summary.html",
@@ -254,6 +264,7 @@ fn check_idle_transition() {
 
 fn main() {
     check_escape();
+    check_version_link();
     check_summary_path();
     check_main_day_html();
     check_day_split();

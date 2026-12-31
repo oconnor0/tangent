@@ -36,6 +36,8 @@ hooks.
   returns to idle.
 - `tangent help` and the summary HTML meta line show the build version:
   `<tag> (<short commit>)` on a tagged commit, otherwise `<short commit>`.
+  In the HTML, a tagged version links to
+  `https://github.com/oconnor0/tangent/releases/tag/<tag>`.
   `sh build.sh` / `build.ps1` derive it from git; direct `goose run` uses `dev`.
 - Left click the tray icon for a status dialog; right click opens a context menu
   whose header shows the current state (`Working`, `Paused`, `Interrupted`,

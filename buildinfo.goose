@@ -3,4 +3,6 @@
 // checked-in fallback for direct `goose run` / `goose build` invocations.
 namespace buildinfo;
 
+let TAG = "";
+let COMMIT = "dev";
 let VERSION = "dev";

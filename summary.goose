@@ -386,6 +386,18 @@ fn format_clock(out: u8[>..]&, ts: i64) {
     platform::it_platform_local_time(ts, out);
 }
 
+fn format_version(out: u8[>..]&, tag: const u8[:], version: const u8[:]) {
+    if tag.len > 0 {
+        out.append("<a href='https://github.com/oconnor0/tangent/releases/tag/");
+        html_escape(out, tag);
+        out.append("'>");
+        html_escape(out, version);
+        out.append("</a>");
+    } else {
+        html_escape(out, version);
+    }
+}
+
 fn format_datetime(out: u8[>..]&, ts: i64) {
     format_date(out, ts);
     out.push(' ');
@@ -812,7 +824,7 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
         html_escape(out, date_filter);
     }
     out.append(" · Version: ");
-    html_escape(out, platform::version());
+    format_version(out, platform::version_tag(), platform::version());
     out.append(" · Days: ");
     format_int(out, days.len, 10, 0, ' ');
     out.append("</p>\n");

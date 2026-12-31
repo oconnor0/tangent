@@ -97,6 +97,10 @@ fn version() -> const u8[:] {
     return buildinfo::VERSION;
 }
 
+fn version_tag() -> const u8[:] {
+    return buildinfo::TAG;
+}
+
 fn default_data_path() -> u8[>..] {
     var out:   u8[>..] = [];
     var value: u8[>..] = [];
