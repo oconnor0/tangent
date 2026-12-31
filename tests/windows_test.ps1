@@ -20,8 +20,8 @@ try {
         $rc = $LASTEXITCODE
         $out | Write-Host
         if ($rc -ne 0) {
-            $out | ForEach-Object { Write-Host "::error::$_" }
-            Fail "goose build $name failed with exit code $rc"
+            $joined = (($out | Out-String) -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A')
+            Fail "goose build $name failed with exit code $rc: $joined"
         }
         $out = & $exe 2>&1
         $rc = $LASTEXITCODE
