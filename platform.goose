@@ -318,7 +318,8 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         var adx = cx - x;
         if x > cx { adx = x - cx; }
         let dy = y - body_cy;
-        if adx * adx + dy * dy <= radius * radius { return true; }
+        let reach = radius * radius + radius;
+        if adx * adx + dy * dy <= reach { return true; }
         // tiny triangle leaf on top, pointing down into the body
         let leaf_bottom = top_y + leaf_h - 1;
         if y >= top_y && y <= leaf_bottom {
