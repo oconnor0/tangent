@@ -561,11 +561,11 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
         out.append("<line x1='");
         format(out, tx);
         out.append("' y1='");
-        format(out, y - 2);
+        format(out, y);
         out.append("' x2='");
         format(out, tx);
         out.append("' y2='");
-        format(out, y + h + 2);
+        format(out, y + h);
         out.append("' stroke='#8e24aa' stroke-width='2'><title>Distraction ");
         format_clock(out, m.ts);
         out.append("</title></line>");
