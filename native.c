@@ -318,12 +318,26 @@ static time_t g_last_lock_poll = 0;
 static pid_t g_child_pid = -1;
 static int g_caps = 0;
 
+static unsigned long x11_alloc_color(Display *dpy, const char *name, unsigned long fallback) {
+    XColor exact, color;
+    if (XAllocNamedColor(dpy, DefaultColormap(dpy, DefaultScreen(dpy)), name, &color, &exact)) {
+        return color.pixel;
+    }
+    return fallback;
+}
+
 static void x11_draw_tray(void) {
     if (!g_dpy || !g_tray_window || !g_tray_gc) return;
-    XSetForeground(g_dpy, g_tray_gc, WhitePixel(g_dpy, DefaultScreen(g_dpy)));
-    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 4, 4, 14, 14);
-    XSetForeground(g_dpy, g_tray_gc, BlackPixel(g_dpy, DefaultScreen(g_dpy)));
-    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 8, 8, 6, 6);
+    int screen = DefaultScreen(g_dpy);
+    unsigned long bg = x11_alloc_color(g_dpy, "#ef6c00", WhitePixel(g_dpy, screen));
+    unsigned long fg = BlackPixel(g_dpy, screen);
+    XSetForeground(g_dpy, g_tray_gc, bg);
+    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, 22, 22);
+    XSetForeground(g_dpy, g_tray_gc, fg);
+    XDrawRectangle(g_dpy, g_tray_window, g_tray_gc, 1, 1, 20, 20);
+    /* pause bars */
+    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 6, 5, 3, 12);
+    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 13, 5, 3, 12);
     XFlush(g_dpy);
 }
 
