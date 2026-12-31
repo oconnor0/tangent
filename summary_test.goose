@@ -85,11 +85,19 @@ fn check_main_day_html() {
     testutil::check(summary::generate_file(path, html_path, "", day0 + 40000, false),
                     "generate HTML");
     let html = read_all(html_path);
-    has_text(html, "<h1>Tangent Summary</h1>", "title heading");
+    has_text(html, "Tangent Summary", "title heading");
     has_text(html, "Daily Totals", "totals section");
+    has_text(html, "Daily Stats", "stats section");
+    has_text(html, "Longest work stretch", "longest work stat");
+    has_text(html, "17m 30s", "average work stretch shown");
     has_text(html, "Work vs Interruption Time", "chart section");
     has_text(html, "Daily Detail", "detail section");
-    has_text(html, "<svg viewBox='0 0 1200 46'", "daily bar chart svg");
+    has_text(html, "<svg viewBox='0 0 1200 64'", "daily bar chart svg");
+    has_text(html, ">Work</text>", "daily chart work column header");
+    has_text(html, ">Int</text>", "daily chart interruption column header");
+    has_text(html, ">Pause</text>", "daily chart pause column header");
+    has_text(html, ">Dist</text>", "daily chart distraction column header");
+    has_text(html, "x='1125'", "daily chart has four value columns");
     has_text(html, "2026-01-01", "date shown");
     has_text(html, "1h 10m 00s", "work duration shown");
     has_text(html, "30m 00s", "interruption duration shown");
@@ -105,7 +113,7 @@ fn check_main_day_html() {
     has_text(html, "<td class='num'>instant</td>", "distraction duration cell");
     has_text(html, "<title>Distraction 09:10:00</title>", "distraction timeline marker");
     has_text(html, "stroke='#8e24aa'", "distraction marker color");
-    has_text(html, "3 dist", "daily chart distraction label");
+    has_text(html, "stroke-width='1'", "distraction timeline marker is one unit wide");
     has_text(html, "09:10:00", "distraction time");
     let work_pos = find(html, "<span class='dot work'></span>Work");
     let dist_pos = find(html, "<span class='dot distraction'></span>Distraction");
@@ -154,6 +162,12 @@ fn check_day_split() {
     has_text(html, "2026-01-02", "split day 1 present");
     has_text(html, "10m 00s", "day0 gets 10m");
     has_text(html, "20m 00s", "day1 gets 20m");
+    let detail_at = find(html, "<h2>Daily Detail</h2>");
+    let detail = html[detail_at..];
+    let pos_day1 = find(detail, "2026-01-02");
+    let pos_day0 = find(detail, "2026-01-01");
+    testutil::check(detail_at >= 0 && pos_day1 >= 0 && pos_day0 >= 0 && pos_day1 < pos_day0,
+                    "daily detail is newest first");
 
     let _ = delete_file(path);
     let _ = delete_file(html_path);

@@ -33,7 +33,9 @@ hooks.
   source `hotkey`; `Q` still flashes the distraction diamond and returns to
   idle.
 - Left click the tray icon for a status dialog; right click opens a context menu
-  with **Status**, **Show HTML**, and **Quit**.
+  showing the current state and its duration, action items for Distraction,
+  Interruption, Pause and Resume (each marked with its hotkey), then **Status**,
+  **Show HTML**, and **Quit**.
 - The tray icon shows the current state, using the same colors as the HTML
   report and a consistent white glyph:
 
@@ -166,11 +168,14 @@ The generated HTML has:
 
 - A per-day table: date, work, interruptions, pauses, tracked total, work
   share, and distraction count.
-- A stacked bar chart comparing work, interruption and pause time per day.
-- Per-day detail: a 24-hour timeline (with vertical purple lines marking
-  distractions) and a table of each work/interruption/pause span plus
-  distraction rows (duration `instant`) sorted into the timeline between the
-  spans they distract from.
+- A **Daily Stats** table per day: work stretches, longest work stretch,
+  average work stretch, longest interruption, and longest pause.
+- A stacked bar chart comparing work, interruption and pause time per day,
+  with four narrow value columns (Work / Int / Pause / Dist) per day.
+- Per-day detail, newest day first: a 24-hour timeline (with purple distraction
+  markers) and a table of each work/interruption/pause span plus distraction
+  rows (duration `instant`) sorted into the timeline between the spans they
+  distract from.
 
 ## Headless testing
 

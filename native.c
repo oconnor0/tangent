@@ -147,6 +147,30 @@ static bool headless_print(const char *text) {
     return true;
 }
 
+static char g_menu_state[32] = "idle";
+static int64_t g_menu_since = 0;
+
+static void format_menu_duration(int64_t secs, char *buf, size_t cap) {
+    if (secs < 0) secs = 0;
+    long long h = (long long)(secs / 3600);
+    long long m = (long long)(secs % 3600 / 60);
+    long long s = (long long)(secs % 60);
+    if (h > 0) snprintf(buf, cap, "%lldh %02lldm %02llds", h, m, s);
+    else if (m > 0) snprintf(buf, cap, "%lldm %02llds", m, s);
+    else snprintf(buf, cap, "%llds", s);
+}
+
+static void build_menu_header(char *buf, size_t cap) {
+    if (g_menu_state[0] == 0) strcpy(g_menu_state, "idle");
+    if (strcmp(g_menu_state, "idle") == 0 || g_menu_since <= 0) {
+        snprintf(buf, cap, "State: %s", g_menu_state);
+    } else {
+        char dur[48];
+        format_menu_duration((int64_t)time(NULL) - g_menu_since, dur, sizeof(dur));
+        snprintf(buf, cap, "State: %s (%s)", g_menu_state, dur);
+    }
+}
+
 /* --- data file helpers ------------------------------------------------- */
 
 #ifdef _WIN32
@@ -598,42 +622,72 @@ int32_t it_platform_open_file(it_bytes path) {
     return 1;
 }
 
-static const char *const X11_MENU_LABELS[3] = {"Status", "Show HTML", "Quit"};
-#define X11_MENU_W 180
+#define X11_MENU_W 280
 #define X11_MENU_ITEM_H 28
 #define X11_MENU_PAD 4
 
+enum {
+    X11_MENU_HEADER = 0,
+    X11_MENU_DISTRACTION = 1,
+    X11_MENU_INTERRUPTION = 2,
+    X11_MENU_PAUSE = 3,
+    X11_MENU_RESUME = 4,
+    X11_MENU_STATUS = 5,
+    X11_MENU_SHOW_HTML = 6,
+    X11_MENU_QUIT = 7,
+    X11_MENU_COUNT = 8
+};
+
+static const char *const X11_MENU_LABELS[X11_MENU_COUNT] = {
+    "",
+    "Distraction (Super+Shift+Q)",
+    "Interruption (Super+Shift+W)",
+    "Pause (Super+Shift+E)",
+    "Resume (Super+Shift+R)",
+    "Status",
+    "Show HTML",
+    "Quit"
+};
+
+static const char *x11_menu_label(int idx, const char *header) {
+    if (idx == X11_MENU_HEADER) return header;
+    if (idx > 0 && idx < X11_MENU_COUNT) return X11_MENU_LABELS[idx];
+    return "";
+}
+
 static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int hover,
-                           XFontStruct *font, unsigned long hover_px) {
+                           XFontStruct *font, unsigned long hover_px, const char *header) {
     int screen = DefaultScreen(dpy);
     XSetForeground(dpy, gc, WhitePixel(dpy, screen));
     XFillRectangle(dpy, menu, gc, 0, 0, (unsigned)w, (unsigned)h);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < X11_MENU_COUNT; i++) {
         int iy = X11_MENU_PAD + i * X11_MENU_ITEM_H;
-        if (i == hover) {
+        if (i != X11_MENU_HEADER && i == hover) {
             XSetForeground(dpy, gc, hover_px);
             XFillRectangle(dpy, menu, gc, 1, iy, (unsigned)(w - 2), X11_MENU_ITEM_H);
         }
         XSetForeground(dpy, gc, BlackPixel(dpy, screen));
         if (font) {
-            XDrawString(dpy, menu, gc, 10, iy + 19,
-                         X11_MENU_LABELS[i], (int)strlen(X11_MENU_LABELS[i]));
+            const char *label = x11_menu_label(i, header);
+            XDrawString(dpy, menu, gc, 10, iy + 19, label, (int)strlen(label));
         }
     }
     XSetForeground(dpy, gc, BlackPixel(dpy, screen));
-    XDrawLine(dpy, menu, gc, 4, X11_MENU_PAD + 2 * X11_MENU_ITEM_H,
-               w - 4, X11_MENU_PAD + 2 * X11_MENU_ITEM_H);
+    const int sep_rows[3] = {X11_MENU_HEADER, X11_MENU_RESUME, X11_MENU_SHOW_HTML};
+    for (int k = 0; k < 3; k++) {
+        int sy = X11_MENU_PAD + (sep_rows[k] + 1) * X11_MENU_ITEM_H;
+        XDrawLine(dpy, menu, gc, 4, sy, w - 4, sy);
+    }
     XFlush(dpy);
 }
 
 static int x11_menu_hit(int root_x, int root_y, int mx, int my, int menu_w) {
     int ix = root_x - mx;
     int iy = root_y - my;
-    if (ix >= 0 && ix < menu_w && iy >= X11_MENU_PAD &&
-        iy < X11_MENU_PAD + 3 * X11_MENU_ITEM_H) {
-        return (iy - X11_MENU_PAD) / X11_MENU_ITEM_H;
-    }
-    return -1;
+    if (ix < 0 || ix >= menu_w || iy < X11_MENU_PAD) return -1;
+    int row = (iy - X11_MENU_PAD) / X11_MENU_ITEM_H;
+    if (row <= X11_MENU_HEADER || row >= X11_MENU_COUNT) return -1;
+    return row;
 }
 
 /* Pop up the tray context menu and return an event code, or 0 if dismissed. */
@@ -646,8 +700,10 @@ static int x11_run_menu(Display *dpy) {
     XQueryPointer(dpy, root, &root_ret, &child_ret, &root_x, &root_y,
                    &win_x, &win_y, &mask);
 
+    char header[256];
+    build_menu_header(header, sizeof(header));
     int menu_w = X11_MENU_W;
-    int menu_h = X11_MENU_PAD * 2 + X11_MENU_ITEM_H * 3;
+    int menu_h = X11_MENU_PAD * 2 + X11_MENU_ITEM_H * X11_MENU_COUNT;
     int screen_w = DisplayWidth(dpy, screen);
     int screen_h = DisplayHeight(dpy, screen);
     int mx = root_x + 2;
@@ -688,24 +744,28 @@ static int x11_run_menu(Display *dpy) {
         XEvent ev;
         XNextEvent(dpy, &ev);
         if (ev.type == Expose && ev.xexpose.window == menu) {
-            x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px);
+            x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header);
         } else if (ev.type == MotionNotify) {
             int idx = x11_menu_hit(ev.xmotion.x_root, ev.xmotion.y_root, mx, my, menu_w);
             if (idx != hover) {
                 hover = idx;
-                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px);
+                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header);
             }
         } else if (ev.type == LeaveNotify) {
             if (hover != -1) {
                 hover = -1;
-                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px);
+                x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px, header);
             }
         } else if (ev.type == ButtonPress) {
             if (ev.xbutton.button == Button1) {
                 int idx = x11_menu_hit(ev.xbutton.x_root, ev.xbutton.y_root, mx, my, menu_w);
-                if (idx == 0) result = IT_EV_TRAY;
-                else if (idx == 1) result = IT_EV_SHOW_HTML;
-                else if (idx == 2) result = IT_EV_QUIT;
+                if (idx == X11_MENU_DISTRACTION) result = IT_EV_DISTRACTION;
+                else if (idx == X11_MENU_INTERRUPTION) result = IT_EV_INTERRUPTION;
+                else if (idx == X11_MENU_PAUSE) result = IT_EV_PAUSE;
+                else if (idx == X11_MENU_RESUME) result = IT_EV_RESUME;
+                else if (idx == X11_MENU_STATUS) result = IT_EV_TRAY;
+                else if (idx == X11_MENU_SHOW_HTML) result = IT_EV_SHOW_HTML;
+                else if (idx == X11_MENU_QUIT) result = IT_EV_QUIT;
             }
             done = true;
         } else if (ev.type == KeyPress) {
@@ -857,6 +917,16 @@ static const char *const WIN_HOTKEY_NAMES[4] = {
     "Super+Shift+Q", "Super+Shift+W", "Super+Shift+E", "Super+Shift+R"
 };
 
+enum {
+    WIN_MENU_STATUS = 101,
+    WIN_MENU_SHOW_HTML = 102,
+    WIN_MENU_QUIT = 103,
+    WIN_MENU_DISTRACTION = 104,
+    WIN_MENU_INTERRUPTION = 105,
+    WIN_MENU_PAUSE = 106,
+    WIN_MENU_RESUME = 107
+};
+
 static void win_add_tray(void) {
     if (!g_hwnd) return;
     NOTIFYICONDATAW nid;
@@ -989,10 +1059,25 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         } else if (lParam == WM_RBUTTONUP) {
             HMENU menu = CreatePopupMenu();
             if (menu) {
-                AppendMenuW(menu, MF_STRING, 101, L"Status");
-                AppendMenuW(menu, MF_STRING, 102, L"Show HTML");
+                char header[256];
+                wchar_t wheader[256];
+                build_menu_header(header, sizeof(header));
+                MultiByteToWideChar(CP_UTF8, 0, header, -1, wheader, 256);
+                AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, 0, wheader);
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-                AppendMenuW(menu, MF_STRING, 103, L"Quit");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_DISTRACTION,
+                             L"Distraction (Super+Shift+Q)");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_INTERRUPTION,
+                             L"Interruption (Super+Shift+W)");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_PAUSE,
+                             L"Pause (Super+Shift+E)");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_RESUME,
+                             L"Resume (Super+Shift+R)");
+                AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+                AppendMenuW(menu, MF_STRING, WIN_MENU_STATUS, L"Status");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_SHOW_HTML, L"Show HTML");
+                AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+                AppendMenuW(menu, MF_STRING, WIN_MENU_QUIT, L"Quit");
                 POINT pt;
                 GetCursorPos(&pt);
                 SetForegroundWindow(hwnd);
@@ -1001,9 +1086,13 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                                           pt.x, pt.y, 0, hwnd, NULL);
                 PostMessageW(hwnd, WM_NULL, 0, 0);
                 DestroyMenu(menu);
-                if (cmd == 101) push_event(IT_EV_TRAY);
-                else if (cmd == 102) push_event(IT_EV_SHOW_HTML);
-                else if (cmd == 103) push_event(IT_EV_QUIT);
+                if (cmd == WIN_MENU_DISTRACTION) push_event(IT_EV_DISTRACTION);
+                else if (cmd == WIN_MENU_INTERRUPTION) push_event(IT_EV_INTERRUPTION);
+                else if (cmd == WIN_MENU_PAUSE) push_event(IT_EV_PAUSE);
+                else if (cmd == WIN_MENU_RESUME) push_event(IT_EV_RESUME);
+                else if (cmd == WIN_MENU_STATUS) push_event(IT_EV_TRAY);
+                else if (cmd == WIN_MENU_SHOW_HTML) push_event(IT_EV_SHOW_HTML);
+                else if (cmd == WIN_MENU_QUIT) push_event(IT_EV_QUIT);
             }
         }
         return 0;
@@ -1219,6 +1308,8 @@ int32_t it_platform_init(bool headless, it_bytes data_path) {
     g_headless = headless ? 1 : 0;
     g_termination_logged = 0;
     g_tray_state = IT_TRAY_IDLE;
+    strcpy(g_menu_state, "idle");
+    g_menu_since = 0;
     if (data_path.len > 0 && data_path.len < (int64_t)sizeof(g_data_path)) {
         memcpy(g_data_path, data_path.data, (size_t)data_path.len);
         g_data_path[data_path.len] = 0;
@@ -1265,6 +1356,11 @@ int32_t it_platform_poll(void) {
 #else
     return x11_poll_events();
 #endif
+}
+
+void it_platform_set_menu_status(it_bytes state, int64_t since) {
+    copy_text(state, g_menu_state, sizeof(g_menu_state));
+    g_menu_since = since;
 }
 
 void it_platform_tray_size(int32_t *w, int32_t *h) {

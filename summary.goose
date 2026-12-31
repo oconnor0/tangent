@@ -36,14 +36,18 @@ struct DetailRow {
 }
 
 struct DaySummary {
-    day_start:           i64,
-    work:                i64,
-    interruption:        i64,
-    pause:               i64,
-    distractions:        i64,
-    interruption_events: i64,
-    pause_events:        i64,
-    events:              i64,
+    day_start:            i64,
+    work:                 i64,
+    interruption:         i64,
+    pause:                i64,
+    distractions:         i64,
+    work_stretches:       i64,
+    longest_work:         i64,
+    longest_interruption: i64,
+    longest_pause:        i64,
+    interruption_events:  i64,
+    pause_events:         i64,
+    events:               i64,
 }
 
 fn span_kind_name(k: SpanKind) -> const u8[:] {
@@ -67,14 +71,18 @@ fn ensure_day(days: DaySummary[>..]&, day_start: i64) -> i64 {
         if d.day_start == day_start { return i; }
     }
     days.push(DaySummary {
-        day_start:           day_start,
-        work:                0,
-        interruption:        0,
-        pause:               0,
-        distractions:        0,
-        interruption_events: 0,
-        pause_events:        0,
-        events:              0,
+        day_start:            day_start,
+        work:                 0,
+        interruption:         0,
+        pause:                0,
+        distractions:         0,
+        work_stretches:       0,
+        longest_work:         0,
+        longest_interruption: 0,
+        longest_pause:        0,
+        interruption_events:  0,
+        pause_events:         0,
+        events:               0,
     });
     return days.len - 1;
 }
@@ -211,9 +219,19 @@ fn aggregate(days: DaySummary[>..]&, segments: Segment[>..]&, markers: Marker[>.
         let i = ensure_day(days, seg.day_start);
         var dur = seg.end - seg.start;
         match seg.kind {
-            Work => { days[i].work += dur; },
-            Interruption => { days[i].interruption += dur; },
-            Pause => { days[i].pause += dur; },
+            Work => {
+                days[i].work += dur;
+                days[i].work_stretches += 1;
+                if dur > days[i].longest_work { days[i].longest_work = dur; }
+            },
+            Interruption => {
+                days[i].interruption += dur;
+                if dur > days[i].longest_interruption { days[i].longest_interruption = dur; }
+            },
+            Pause => {
+                days[i].pause += dur;
+                if dur > days[i].longest_pause { days[i].longest_pause = dur; }
+            },
         }
     }
     for m in markers {
@@ -255,14 +273,18 @@ fn find_day(days: DaySummary[>..]&, day_start: i64) -> DaySummary, bool {
         if d.day_start == day_start { return d, true; }
     }
     return DaySummary {
-        day_start:           day_start,
-        work:                0,
-        interruption:        0,
-        pause:               0,
-        distractions:        0,
-        interruption_events: 0,
-        pause_events:        0,
-        events:              0,
+        day_start:            day_start,
+        work:                 0,
+        interruption:         0,
+        pause:                0,
+        distractions:         0,
+        work_stretches:       0,
+        longest_work:         0,
+        longest_interruption: 0,
+        longest_pause:        0,
+        interruption_events:  0,
+        pause_events:         0,
+        events:               0,
     }, false;
 }
 
@@ -412,11 +434,54 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
     out.append("</td></tr></tfoot></table>");
 }
 
+fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest interruption</th><th class='num'>Longest pause</th></tr></thead><tbody>");
+    var total_stretches: i64 = 0;
+    var total_work:      i64 = 0;
+    var max_work:        i64 = 0;
+    var max_int:         i64 = 0;
+    var max_pause:       i64 = 0;
+    for d in days {
+        total_stretches += d.work_stretches;
+        total_work += d.work;
+        if d.longest_work > max_work { max_work = d.longest_work; }
+        if d.longest_interruption > max_int { max_int = d.longest_interruption; }
+        if d.longest_pause > max_pause { max_pause = d.longest_pause; }
+        out.append("<tr><td>");
+        format_date(out, d.day_start);
+        out.append("</td><td class='num'>");
+        format_int(out, d.work_stretches, 10, 0, ' ');
+        out.append("</td><td class='num'>");
+        format_duration(out, d.longest_work);
+        out.append("</td><td class='num'>");
+        let avg = if d.work_stretches > 0 { d.work / d.work_stretches } else { 0 };
+        format_duration(out, avg);
+        out.append("</td><td class='num'>");
+        format_duration(out, d.longest_interruption);
+        out.append("</td><td class='num'>");
+        format_duration(out, d.longest_pause);
+        out.append("</td></tr>");
+    }
+    out.append("</tbody><tfoot><tr><td>Overall</td><td class='num'>");
+    format_int(out, total_stretches, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_duration(out, max_work);
+    out.append("</td><td class='num'>");
+    let overall_avg = if total_stretches > 0 { total_work / total_stretches } else { 0 };
+    format_duration(out, overall_avg);
+    out.append("</td><td class='num'>");
+    format_duration(out, max_int);
+    out.append("</td><td class='num'>");
+    format_duration(out, max_pause);
+    out.append("</td></tr></tfoot></table>");
+}
+
 fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
     let chart_x = 120;
     let chart_w = 720;
     let row_h = 34;
-    var height = days.len * row_h + 12;
+    let top = 26;
+    var height = top + days.len * row_h + 4;
     if height < 46 { height = 46; }
     var max_total: i64 = 0;
     for d in days {
@@ -426,8 +491,12 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
     out.append("<svg viewBox='0 0 1200 ");
     format_int(out, height, 10, 0, ' ');
     out.append("' role='img' aria-label='Daily work and interruption time'>");
+    out.append("<text x='900' y='12' text-anchor='end'>Work</text>");
+    out.append("<text x='980' y='12' text-anchor='end'>Int</text>");
+    out.append("<text x='1055' y='12' text-anchor='end'>Pause</text>");
+    out.append("<text x='1125' y='12' text-anchor='end'>Dist</text>");
     for d, i in days {
-        let y = i * row_h + 8;
+        let y = top + i * row_h;
         var work_px = if max_total > 0 { d.work * chart_w / max_total } else { 0 };
         var int_px = if max_total > 0 { d.interruption * chart_w / max_total } else { 0 };
         var pause_px = if max_total > 0 { d.pause * chart_w / max_total } else { 0 };
@@ -483,23 +552,25 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
             out.append("</title></rect>");
             x += pause_px;
         }
-        out.append("<text x='850' y='");
+        out.append("<text x='900' y='");
         format(out, y + 15);
-        out.append("'>");
+        out.append("' text-anchor='end'>");
         format_hm(out, d.work);
-        out.append(" work / ");
+        out.append("</text>");
+        out.append("<text x='980' y='");
+        format(out, y + 15);
+        out.append("' text-anchor='end'>");
         format_hm(out, d.interruption);
-        out.append(" int");
-        if d.pause > 0 {
-            out.append(" / ");
-            format_hm(out, d.pause);
-            out.append(" pause");
-        }
-        if d.distractions > 0 {
-            out.append(" / ");
-            format_int(out, d.distractions, 10, 0, ' ');
-            out.append(" dist");
-        }
+        out.append("</text>");
+        out.append("<text x='1055' y='");
+        format(out, y + 15);
+        out.append("' text-anchor='end'>");
+        format_hm(out, d.pause);
+        out.append("</text>");
+        out.append("<text x='1125' y='");
+        format(out, y + 15);
+        out.append("' text-anchor='end'>");
+        format_int(out, d.distractions, 10, 0, ' ');
         out.append("</text>");
     }
     out.append("</svg>");
@@ -557,7 +628,9 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
         var off = m.ts - day.day_start;
         if off < 0 { off = 0; }
         if off > len { off = len; }
-        let tx = x0 + off * w / len;
+        var tx = x0 + off * w / len;
+        if tx < x0 + 1 { tx = x0 + 1; }
+        if tx > x0 + w - 1 { tx = x0 + w - 1; }
         out.append("<line x1='");
         format(out, tx);
         out.append("' y1='");
@@ -566,7 +639,7 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
         format(out, tx);
         out.append("' y2='");
         format(out, y + h);
-        out.append("' stroke='#8e24aa' stroke-width='2'><title>Distraction ");
+        out.append("' stroke='#8e24aa' stroke-width='1'><title>Distraction ");
         format_clock(out, m.ts);
         out.append("</title></line>");
     }
@@ -692,15 +765,21 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
     render_table(out, days);
     out.append("</section>\n");
 
+    out.append("<section class='card'><h2>Daily Stats</h2>");
+    render_stats_table(out, days);
+    out.append("</section>\n");
+
     out.append("<section class='card'><h2>Work vs Interruption Time</h2>");
     out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch pause'></span>Pauses</span><span><span class='swatch distraction'></span>Distractions</span></div>");
     render_daily_chart(out, days);
     out.append("</section>\n");
 
     out.append("<h2>Daily Detail</h2>\n");
-    for d in days {
-        render_day_detail(out, d, segments, markers);
+    var di = days.len - 1;
+    while di >= 0 {
+        render_day_detail(out, days[di], segments, markers);
         out.push('\n');
+        di -= 1;
     }
     out.append("</body>\n</html>\n");
 }

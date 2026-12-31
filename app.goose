@@ -43,6 +43,7 @@ fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
         let _ = platform::set_tray_state(tray_state_for_phase(t.phase));
     }
     update_tooltip(t);
+    platform::it_platform_set_menu_status(model::phase_name(t.phase), t.since);
     return wrote;
 }
 

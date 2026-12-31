@@ -57,6 +57,7 @@ extern fn it_platform_open_file(path: const u8[:]) -> i32 = "it_platform_open_fi
 extern fn it_platform_tray_size(w: i32&, h: i32&) = "it_platform_tray_size";
 extern fn it_platform_set_tray_mask(state: i32, w: i32, h: i32,
                                      mask: const u8[:]) -> i32 = "it_platform_set_tray_mask";
+extern fn it_platform_set_menu_status(state: const u8[:], since: i64) = "it_platform_set_menu_status";
 
 fn local_date(ts: i64) -> u8[>..] {
     var out: u8[>..] = [];
