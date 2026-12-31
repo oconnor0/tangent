@@ -774,7 +774,7 @@ static int x11_menu_event(int idx) {
 
 static char x11_menu_mnemonic(int idx) {
     if (idx <= X11_MENU_HEADER || idx >= X11_MENU_COUNT) return 0;
-    const char *label = X11_MENU_ITEMS[idx].label;
+    const char *label = x11_menu_label(idx, "");
     for (int i = 0; label[i]; i++) {
         if (label[i] == '&' && label[i + 1]) {
             char c = label[i + 1];
