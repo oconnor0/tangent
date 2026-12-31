@@ -29,11 +29,14 @@ let CAP_TRAY = 1;
 let CAP_HOTKEYS = 2;
 let CAP_LOCK = 4;
 
-let TRAY_WORKING:     i32 = 0;
-let TRAY_INTERRUPTED: i32 = 1;
-let TRAY_PAUSED:      i32 = 2;
-let TRAY_IDLE:        i32 = 3;
-let TRAY_DISTRACTION: i32 = 4;
+let TRAY_WORKING:          i32 = 0;
+let TRAY_INTERRUPTED:      i32 = 1;
+let TRAY_PAUSED:           i32 = 2;
+let TRAY_IDLE:             i32 = 3;
+let TRAY_DISTRACTION:      i32 = 4;
+let TRAY_NOTICE_INSTALL:   i32 = 5;
+let TRAY_NOTICE_UNINSTALL: i32 = 6;
+let TRAY_NOTICE_ERROR:     i32 = 7;
 
 let TRAY_FLASH_SECONDS: i64 = 3;
 
@@ -42,6 +45,9 @@ let SHAPE_PLAY = 1;
 let SHAPE_BARS = 2;
 let SHAPE_STOP = 3;
 let SHAPE_DIAMOND = 4;
+let SHAPE_EJECT_DOWN = 5;
+let SHAPE_EJECT_UP = 6;
+let SHAPE_BANG = 7;
 
 var tray_state_value: i32 = TRAY_IDLE;
 
@@ -147,6 +153,9 @@ fn shape_for_state(state: i32) -> i32 {
     if state == TRAY_INTERRUPTED { return SHAPE_STOP; }
     if state == TRAY_PAUSED { return SHAPE_BARS; }
     if state == TRAY_DISTRACTION { return SHAPE_DIAMOND; }
+    if state == TRAY_NOTICE_INSTALL { return SHAPE_EJECT_DOWN; }
+    if state == TRAY_NOTICE_UNINSTALL { return SHAPE_EJECT_UP; }
+    if state == TRAY_NOTICE_ERROR { return SHAPE_BANG; }
     return SHAPE_DASH;
 }
 
@@ -209,6 +218,50 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         if x > cx { adx = x - cx; }
         return adx <= ed;
     }
+    if shape == SHAPE_EJECT_UP || shape == SHAPE_EJECT_DOWN {
+        var bar_h = glyph_h / 7;
+        if bar_h < 2 { bar_h = 2; }
+        var gap = glyph_h / 12;
+        if gap < 1 { gap = 1; }
+        var tri_h = glyph_h - bar_h - gap;
+        if tri_h < 3 { tri_h = 3; }
+        var half = glyph_h * 3 / 8;
+        if half < 1 { half = 1; }
+        let bar_y0 = gy1 - bar_h + 1;
+        let tri_top = gy0;
+        let tri_bottom = gy0 + tri_h - 1;
+        if y >= bar_y0 && y <= gy1 {
+            var adx = cx - x;
+            if x > cx { adx = x - cx; }
+            return adx <= half;
+        }
+        if y < tri_top || y > tri_bottom { return false; }
+        var span = 0;
+        if shape == SHAPE_EJECT_UP {
+            span = half * (y - tri_top) / (tri_h - 1);
+        } else {
+            span = half * (tri_bottom - y) / (tri_h - 1);
+        }
+        var adx = cx - x;
+        if x > cx { adx = x - cx; }
+        return adx <= span;
+    }
+    if shape == SHAPE_BANG {
+        var width = glyph_h / 6;
+        if width < 2 { width = 2; }
+        var gap = glyph_h / 12;
+        if gap < 1 { gap = 1; }
+        var dot_h = width;
+        let dot_y0 = gy1 - dot_h + 1;
+        let half = width / 2;
+        var adx = cx - x;
+        if x > cx { adx = x - cx; }
+        if y >= dot_y0 && y <= gy1 {
+            return adx <= half;
+        }
+        if y < gy0 || y >= dot_y0 - gap { return false; }
+        return adx <= half;
+    }
     // idle dash
     var dw = s * 52 / 100 + 1;
     if dw < 4 { dw = 4; }
@@ -238,7 +291,7 @@ fn build_tray_mask(state: i32, w: i64, h: i64) -> u8[>..] {
 }
 
 fn set_tray_state(state: i32) -> i32 {
-    if state < TRAY_WORKING || state > TRAY_DISTRACTION { return 0; }
+    if state < TRAY_WORKING || state > TRAY_NOTICE_ERROR { return 0; }
     tray_state_value = state;
     var w: i32 = 0;
     var h: i32 = 0;

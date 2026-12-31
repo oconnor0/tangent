@@ -86,7 +86,10 @@ enum {
     IT_TRAY_INTERRUPTED = 1,
     IT_TRAY_PAUSED = 2,
     IT_TRAY_IDLE = 3,
-    IT_TRAY_DISTRACTION = 4
+    IT_TRAY_DISTRACTION = 4,
+    IT_TRAY_NOTICE_INSTALL = 5,
+    IT_TRAY_NOTICE_UNINSTALL = 6,
+    IT_TRAY_NOTICE_ERROR = 7
 };
 
 /* Event codes produced by hotkey ids 1..5 / X11 keycodes 0..4. */
@@ -368,6 +371,9 @@ static const char *x11_state_color(int state) {
     if (state == IT_TRAY_PAUSED) return IT_COLOR_PAUSED_HEX;
     if (state == IT_TRAY_IDLE) return IT_COLOR_IDLE_HEX;
     if (state == IT_TRAY_DISTRACTION) return IT_COLOR_DISTRACTION_HEX;
+    if (state == IT_TRAY_NOTICE_INSTALL) return IT_COLOR_WORKING_HEX;
+    if (state == IT_TRAY_NOTICE_UNINSTALL) return IT_COLOR_IDLE_HEX;
+    if (state == IT_TRAY_NOTICE_ERROR) return IT_COLOR_INTERRUPTED_HEX;
     return IT_COLOR_WORKING_HEX;
 }
 
@@ -1250,6 +1256,9 @@ static HICON win_make_state_icon(int state) {
     else if (state == IT_TRAY_PAUSED) bg = 0xFF1565c0u;
     else if (state == IT_TRAY_IDLE) bg = 0xFF546e7au;
     else if (state == IT_TRAY_DISTRACTION) bg = 0xFF8e24aau;
+    else if (state == IT_TRAY_NOTICE_INSTALL) bg = 0xFF2e7d32u;
+    else if (state == IT_TRAY_NOTICE_UNINSTALL) bg = 0xFF546e7au;
+    else if (state == IT_TRAY_NOTICE_ERROR) bg = 0xFFc2410cu;
     else bg = 0xFF2e7d32u;
     const uint32_t fg = 0xFFFFFFFFu;
 
@@ -1868,7 +1877,7 @@ void it_platform_tray_size(int32_t *w, int32_t *h) {
 }
 
 int32_t it_platform_set_tray_mask(int32_t state, int32_t w, int32_t h, it_bytes mask) {
-    if (state < IT_TRAY_WORKING || state > IT_TRAY_DISTRACTION) return 0;
+    if (state < IT_TRAY_WORKING || state > IT_TRAY_NOTICE_ERROR) return 0;
     if (w < 1 || h < 1 || w > IT_TRAY_MASK_MAX || h > IT_TRAY_MASK_MAX) return 0;
     if (mask.len < (int64_t)w * (int64_t)h) return 0;
     g_tray_state = (int)state;

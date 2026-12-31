@@ -51,9 +51,10 @@ hooks.
   `%LOCALAPPDATA%\Programs\Tangent\tangent.exe` plus the per-user
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry on Windows.
   **Uninstall** removes the startup entry and the installed copy. Install and
-  uninstall report their result with a brief tray-icon change (3 seconds, same
-  as the distraction flash) instead of a popup dialog; old copies in the
-  Windows install directory are cleaned up best-effort.
+  uninstall report their result with a 3-second tray-icon flash instead of a
+  popup dialog: green flipped-eject/down-arrow for install success, blue-gray
+  eject arrow for uninstall success, and an orange `!` for failure. Old copies
+  in the Windows install directory are cleaned up best-effort.
 - The tray icon shows the current state, using the same colors as the HTML
   report and a consistent white glyph:
 
@@ -64,6 +65,9 @@ hooks.
   | Paused | blue `#1565c0` | pause bars |
   | Distraction | purple `#8e24aa` | diamond flash for 3 seconds, then back to the underlying state |
   | Idle | blue-gray `#546e7a` | dash |
+  | Install notice | green `#2e7d32` | flipped eject arrow (down triangle over bar) for 3 seconds |
+  | Uninstall notice | blue-gray `#546e7a` | eject arrow (up triangle over bar) for 3 seconds |
+  | Error notice | orange `#c2410c` | exclamation mark for 3 seconds |
 
   The backgrounds were chosen so every glyph can be white with at least 5:1
   contrast. The HTML interruption color uses the same `#c2410c`.

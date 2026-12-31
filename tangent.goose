@@ -95,20 +95,20 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
             let _ = app::emit(t, data_path, model::Kind.Idle, model::Source.Hotkey, ts);
         } else if ev == platform::EV_INSTALL {
             if platform::it_platform_install_autostart() == 0 {
-                let _ = platform::set_tray_state(platform::TRAY_DISTRACTION);
-                flash_state = platform::TRAY_DISTRACTION;
+                let _ = platform::set_tray_state(platform::TRAY_NOTICE_INSTALL);
+                flash_state = platform::TRAY_NOTICE_INSTALL;
             } else {
-                let _ = platform::set_tray_state(platform::TRAY_INTERRUPTED);
-                flash_state = platform::TRAY_INTERRUPTED;
+                let _ = platform::set_tray_state(platform::TRAY_NOTICE_ERROR);
+                flash_state = platform::TRAY_NOTICE_ERROR;
             }
             flash_until = ts + platform::TRAY_FLASH_SECONDS;
         } else if ev == platform::EV_UNINSTALL {
             if platform::it_platform_uninstall_autostart() == 0 {
-                let _ = platform::set_tray_state(platform::TRAY_DISTRACTION);
-                flash_state = platform::TRAY_DISTRACTION;
+                let _ = platform::set_tray_state(platform::TRAY_NOTICE_UNINSTALL);
+                flash_state = platform::TRAY_NOTICE_UNINSTALL;
             } else {
-                let _ = platform::set_tray_state(platform::TRAY_INTERRUPTED);
-                flash_state = platform::TRAY_INTERRUPTED;
+                let _ = platform::set_tray_state(platform::TRAY_NOTICE_ERROR);
+                flash_state = platform::TRAY_NOTICE_ERROR;
             }
             flash_until = ts + platform::TRAY_FLASH_SECONDS;
         } else if ev == platform::EV_LOCK {

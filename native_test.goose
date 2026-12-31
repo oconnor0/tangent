@@ -107,6 +107,14 @@ fn check_headless_lifecycle() {
                     "set tray distraction");
     testutil::check(platform::tray_state() == platform::TRAY_DISTRACTION,
                     "displayed tray distraction");
+    testutil::check(platform::set_tray_state(platform::TRAY_NOTICE_INSTALL) == 1,
+                    "set tray install notice");
+    testutil::check(platform::set_tray_state(platform::TRAY_NOTICE_UNINSTALL) == 1,
+                    "set tray uninstall notice");
+    testutil::check(platform::set_tray_state(platform::TRAY_NOTICE_ERROR) == 1,
+                    "set tray error notice");
+    testutil::check(platform::tray_state() == platform::TRAY_NOTICE_ERROR,
+                    "displayed tray error notice");
     testutil::check(platform::set_tray_state(99) == 0, "invalid tray state rejected");
     testutil::check(platform::set_tray_state(platform::TRAY_WORKING) == 1,
                     "restore tray working");
@@ -147,7 +155,9 @@ fn check_shape_geometry() {
             }
         }
     }
-    for st in [platform::TRAY_PAUSED, platform::TRAY_DISTRACTION] {
+    for st in [platform::TRAY_PAUSED, platform::TRAY_DISTRACTION,
+                platform::TRAY_NOTICE_INSTALL, platform::TRAY_NOTICE_UNINSTALL,
+                platform::TRAY_NOTICE_ERROR] {
         for y in 22 {
             for x in 27 {
                 let p = platform::shape_pixel(st, x, y, 27, 22);
@@ -155,6 +165,11 @@ fn check_shape_geometry() {
                 testutil::check(p == mirrored_h, "X11 symbol is horizontally symmetric");
             }
         }
+    }
+    for st in [platform::TRAY_NOTICE_INSTALL, platform::TRAY_NOTICE_UNINSTALL,
+                platform::TRAY_NOTICE_ERROR] {
+        testutil::check_eq_i64(shape_height(st, 27, 22), 16, "notice symbol height is 16 of 22");
+        testutil::check_eq_i64(shape_height(st, 32, 32), 24, "notice symbol height is 24 of 32");
     }
     // Stop square: 16x16 in the 27x22 slot (was too small before).
     var stop_count: i64 = 0;
