@@ -83,6 +83,7 @@ fn check_full_sequence() {
     testutil::check(find(text, "Session: 2 pauses, 1 interruptions, 1 distractions") >= 0,
                     "status session counts");
     testutil::check(find(text, "Super+Shift+Q") >= 0, "status lists hotkeys");
+    testutil::check(find(text, "Super+Shift+D") >= 0, "status lists idle hotkey");
     testutil::check(find(text, "Data: ") >= 0, "status shows data path");
 
     cleanup(path);
@@ -165,6 +166,9 @@ fn check_tray_state_mapping() {
     let _ = app::emit(t, path, model::Kind.Unlock, model::Source.Unlock, t0 + 50);
     testutil::check(platform::tray_state() == platform::TRAY_WORKING,
                     "tray working after unlock");
+    let _ = app::emit(t, path, model::Kind.Idle, model::Source.Hotkey, t0 + 55);
+    testutil::check(platform::tray_state() == platform::TRAY_IDLE,
+                    "tray idle after idle event");
     let _ = app::emit(t, path, model::Kind.Distraction, model::Source.Hotkey, t0 + 60);
     testutil::check(platform::tray_state() == platform::TRAY_DISTRACTION,
                     "tray flashes distraction");

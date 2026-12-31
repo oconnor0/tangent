@@ -89,7 +89,7 @@ fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
     out.append(" interruptions, ");
     format_int(out, t.distractions);
     out.append(" distractions\n");
-    out.append("Hotkeys: Super+Shift+Q distraction | Super+Shift+W interruption | Super+Shift+E pause | Super+Shift+R resume\n");
+    out.append("Hotkeys: Super+Shift+Q distraction | Super+Shift+W interruption | Super+Shift+E pause | Super+Shift+R resume | Super+Shift+D idle\n");
     out.append("Data: ");
     out.append(data_path);
     return out;

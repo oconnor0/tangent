@@ -21,6 +21,7 @@ let EV_LOGOFF = 9;
 let EV_QUIT = 10;
 let EV_SHOW_HTML = 11;
 let EV_TRAY_RESIZE = 12;
+let EV_IDLE = 13;
 
 let CAP_TRAY = 1;
 let CAP_HOTKEYS = 2;

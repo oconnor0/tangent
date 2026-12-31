@@ -21,9 +21,10 @@ hooks.
   - `Super+Shift+E` — begin a pause
   - `Super+Shift+R` — resume work (ends the current interruption or pause, or
     begins work when the daemon starts idle)
+  - `Super+Shift+D` — go idle (ends the current work and shows the gray dash)
 
-  All four are left-hand chords: hold left Super with the thumb, left Shift
-  with the pinky, and tap Q/W/E/R with the other fingers. (S was avoided
+  All five are left-hand chords: hold left Super with the thumb, left Shift
+  with the pinky, and tap Q/W/E/R/D with the other fingers. (`S` was avoided
   because Windows reserves `Win+Shift+S` for Snipping Tool.) On Windows each
   chord is registered independently; if `RegisterHotKey` fails for a chord
   (reserved by Windows or already claimed by another app), Tangent falls back
@@ -31,14 +32,15 @@ hooks.
 - Starts in the idle state (blue-gray dash) and writes no work time until
   `Super+Shift+R` begins work. Resuming from idle writes a `start` event with
   source `hotkey`; `Q` still flashes the distraction diamond and returns to
-  idle.
+  idle. `Super+Shift+D` from any active state closes the current span and
+  returns to idle.
 - `tangent help` and the summary HTML meta line show the build version:
   `<tag> (<short commit>)` on a tagged commit, otherwise `<short commit>`.
   `sh build.sh` / `build.ps1` derive it from git; direct `goose run` uses `dev`.
 - Left click the tray icon for a status dialog; right click opens a context menu
   whose header shows the current state (`Working`, `Paused`, `Interrupted`,
   `Idle`, `Distracted`) on the left and its elapsed duration on the right, then
-  action items for Distraction, Interruption, Pause and Resume (underlined
+  action items for Distraction, Interruption, Pause, Resume and Idle (underlined
   accelerator letters, with the `Super+Shift+...` hotkey right-aligned), then
   **Status**, **Show HTML**, and **Exit**. Typing a menu accelerator while the
   menu is open activates that item; `Escape` dismisses the menu.
@@ -146,7 +148,10 @@ Events:
 - `stop` — written when a non-abrupt daemon run exits.
 - `distraction` — an instantaneous marker.
 - `interruption` / `pause` — begin a timed span.
-- `resume` — end the current pause or interruption and return to work.
+- `resume` — end the current pause or interruption and return to work; from
+  idle it writes `start` and begins a new work span.
+- `idle` — end the current work/pause/interruption span and return to the idle
+  gray-dash state.
 - `lock` / `unlock` — screen lock signals. A lock while working also appends a
   `pause` with source `lock`; unlocking then appends `resume` with source
   `unlock`. A manual pause is not auto-resumed by an unlock.
@@ -163,7 +168,7 @@ span should be extended to the current time.
 - Work time is wall-clock time while the daemon is running in the working
   state. Time before `Super+Shift+R` starts work from idle is not counted.
 - A pause or interruption begins at its event and ends at the next `resume`
-  (or at a shutdown/logoff/stop/new session start).
+  (or at a shutdown/logoff/stop/idle/new session start).
 - Distractions are instantaneous and counted separately.
 - Spans that cross midnight are split at local-day boundaries, so each day's
   work/interruption/pause totals are attributed to the right local day.

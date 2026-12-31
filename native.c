@@ -66,7 +66,8 @@ enum {
     IT_EV_LOGOFF = 9,
     IT_EV_QUIT = 10,
     IT_EV_SHOW_HTML = 11,
-    IT_EV_TRAY_RESIZE = 12
+    IT_EV_TRAY_RESIZE = 12,
+    IT_EV_IDLE = 13
 };
 
 /* Capability bits returned by it_platform_init. */
@@ -85,9 +86,9 @@ enum {
     IT_TRAY_DISTRACTION = 4
 };
 
-/* Event codes produced by hotkey ids 1..4 / X11 keycodes 0..3. */
-static const int HOTKEY_EVENTS[4] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
-                                       IT_EV_PAUSE, IT_EV_RESUME};
+/* Event codes produced by hotkey ids 1..5 / X11 keycodes 0..4. */
+static const int HOTKEY_EVENTS[5] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
+                                       IT_EV_PAUSE, IT_EV_RESUME, IT_EV_IDLE};
 
 /* Palette shared with summary.goose. Every background takes a white glyph
    (all are >= 5:1 contrast with #ffffff). */
@@ -342,7 +343,7 @@ static Window g_tray_manager = 0;
 static bool g_tray_docked = false;
 static bool g_tray_mapped = false;
 static time_t g_last_tray_request = 0;
-static KeyCode g_keycodes[4] = {0, 0, 0, 0};
+static KeyCode g_keycodes[5] = {0, 0, 0, 0, 0};
 static char g_logind_session[128] = "";
 static int g_lock_state = -1;
 static time_t g_last_lock_poll = 0;
@@ -366,7 +367,7 @@ static const char *x11_state_color(int state) {
 }
 
 static void x11_handle_hotkey(KeyCode code) {
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; k < 5; k++) {
         if (code == g_keycodes[k]) {
             push_event(HOTKEY_EVENTS[k]);
             return;
@@ -490,13 +491,14 @@ static int x11_error_handler(Display *d, XErrorEvent *e) {
 static bool x11_grab_hotkeys(Display *dpy) {
     int screen = DefaultScreen(dpy);
     Window root = RootWindow(dpy, screen);
-    KeySym syms[4] = {XK_q, XK_w, XK_e, XK_r};
-    const char *names[4] = {"Super+Shift+Q", "Super+Shift+W", "Super+Shift+E", "Super+Shift+R"};
+    KeySym syms[5] = {XK_q, XK_w, XK_e, XK_r, XK_d};
+    const char *names[5] = {"Super+Shift+Q", "Super+Shift+W", "Super+Shift+E",
+                             "Super+Shift+R", "Super+Shift+D"};
     unsigned int extra[4] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
     XErrorHandler old = XSetErrorHandler(x11_error_handler);
     g_x_error_count = 0;
     bool all_ok = true;
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; k < 5; k++) {
         g_keycodes[k] = XKeysymToKeycode(dpy, syms[k]);
         if (!g_keycodes[k]) {
             fprintf(stderr, "tangent: no keycode for %s\n", names[k]);
@@ -652,10 +654,11 @@ enum {
     X11_MENU_INTERRUPTION = 2,
     X11_MENU_PAUSE = 3,
     X11_MENU_RESUME = 4,
-    X11_MENU_STATUS = 5,
-    X11_MENU_SHOW_HTML = 6,
-    X11_MENU_QUIT = 7,
-    X11_MENU_COUNT = 8
+    X11_MENU_IDLE = 5,
+    X11_MENU_STATUS = 6,
+    X11_MENU_SHOW_HTML = 7,
+    X11_MENU_QUIT = 8,
+    X11_MENU_COUNT = 9
 };
 
 typedef struct {
@@ -669,6 +672,7 @@ static const X11MenuItem X11_MENU_ITEMS[X11_MENU_COUNT] = {
     {"Interruption (&W)", "Super+Shift+W"},
     {"Pause (&E)", "Super+Shift+E"},
     {"Resume (&R)", "Super+Shift+R"},
+    {"Idle (&D)", "Super+Shift+D"},
     {"&Status", ""},
     {"Show &HTML", ""},
     {"E&xit", ""}
@@ -722,7 +726,7 @@ static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int ho
         }
     }
     XSetForeground(dpy, gc, BlackPixel(dpy, screen));
-    const int sep_rows[3] = {X11_MENU_HEADER, X11_MENU_RESUME, X11_MENU_SHOW_HTML};
+    const int sep_rows[3] = {X11_MENU_HEADER, X11_MENU_IDLE, X11_MENU_SHOW_HTML};
     for (int k = 0; k < 3; k++) {
         int sy = X11_MENU_PAD + (sep_rows[k] + 1) * X11_MENU_ITEM_H;
         XDrawLine(dpy, menu, gc, 4, sy, w - 4, sy);
@@ -735,6 +739,7 @@ static int x11_menu_event(int idx) {
     if (idx == X11_MENU_INTERRUPTION) return IT_EV_INTERRUPTION;
     if (idx == X11_MENU_PAUSE) return IT_EV_PAUSE;
     if (idx == X11_MENU_RESUME) return IT_EV_RESUME;
+    if (idx == X11_MENU_IDLE) return IT_EV_IDLE;
     if (idx == X11_MENU_STATUS) return IT_EV_TRAY;
     if (idx == X11_MENU_SHOW_HTML) return IT_EV_SHOW_HTML;
     if (idx == X11_MENU_QUIT) return IT_EV_QUIT;
@@ -996,14 +1001,14 @@ static HWND g_hwnd = NULL;
 static HICON g_icon = NULL;
 static bool g_icon_owned = false;
 static UINT g_taskbar_created = 0;
-static bool g_hook_key_down[4];
+static bool g_hook_key_down[5];
 static HHOOK g_kb_hook = NULL;
 static unsigned int g_hook_key_mask = 0;
 static int g_caps = 0;
 static const UINT WM_IT_TRAY = WM_APP + 1;
-static const UINT WIN_HOTKEY_VKS[4] = {'Q', 'W', 'E', 'R'};
-static const char *const WIN_HOTKEY_NAMES[4] = {
-    "Super+Shift+Q", "Super+Shift+W", "Super+Shift+E", "Super+Shift+R"
+static const UINT WIN_HOTKEY_VKS[5] = {'Q', 'W', 'E', 'R', 'D'};
+static const char *const WIN_HOTKEY_NAMES[5] = {
+    "Super+Shift+Q", "Super+Shift+W", "Super+Shift+E", "Super+Shift+R", "Super+Shift+D"
 };
 
 enum {
@@ -1013,7 +1018,8 @@ enum {
     WIN_MENU_DISTRACTION = 104,
     WIN_MENU_INTERRUPTION = 105,
     WIN_MENU_PAUSE = 106,
-    WIN_MENU_RESUME = 107
+    WIN_MENU_RESUME = 107,
+    WIN_MENU_IDLE = 108
 };
 
 static void win_add_tray(void) {
@@ -1138,6 +1144,7 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         case 2: push_event(IT_EV_INTERRUPTION); break;
         case 3: push_event(IT_EV_PAUSE); break;
         case 4: push_event(IT_EV_RESUME); break;
+        case 5: push_event(IT_EV_IDLE); break;
         default: break;
         }
         return 0;
@@ -1170,6 +1177,8 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                              L"Pause (&E)\tSuper+Shift+E");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_RESUME,
                              L"Resume (&R)\tSuper+Shift+R");
+                AppendMenuW(menu, MF_STRING, WIN_MENU_IDLE,
+                             L"Idle (&D)\tSuper+Shift+D");
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
                 AppendMenuW(menu, MF_STRING, WIN_MENU_STATUS, L"&Status");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_SHOW_HTML, L"Show &HTML");
@@ -1188,6 +1197,7 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 else if (cmd == WIN_MENU_INTERRUPTION) push_event(IT_EV_INTERRUPTION);
                 else if (cmd == WIN_MENU_PAUSE) push_event(IT_EV_PAUSE);
                 else if (cmd == WIN_MENU_RESUME) push_event(IT_EV_RESUME);
+                else if (cmd == WIN_MENU_IDLE) push_event(IT_EV_IDLE);
                 else if (cmd == WIN_MENU_STATUS) push_event(IT_EV_TRAY);
                 else if (cmd == WIN_MENU_SHOW_HTML) push_event(IT_EV_SHOW_HTML);
                 else if (cmd == WIN_MENU_QUIT) push_event(IT_EV_QUIT);
@@ -1237,7 +1247,7 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
 static LRESULT CALLBACK win_keyboard_hook(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION) {
         const KBDLLHOOKSTRUCT *key = (const KBDLLHOOKSTRUCT *)lParam;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             if ((g_hook_key_mask & (1u << i)) == 0 || key->vkCode != WIN_HOTKEY_VKS[i]) {
                 continue;
             }
@@ -1289,7 +1299,7 @@ static int32_t win_init(bool headless) {
     win_update_tray_icon();
 
     int registered = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         if (RegisterHotKey(g_hwnd, i + 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT,
                             WIN_HOTKEY_VKS[i])) {
             registered++;
@@ -1308,7 +1318,7 @@ static int32_t win_init(bool headless) {
                     (unsigned long)GetLastError());
         }
     }
-    if (registered == 4 || (g_hook_key_mask && g_kb_hook)) {
+    if (registered == 5 || (g_hook_key_mask && g_kb_hook)) {
         g_caps |= IT_CAP_HOTKEYS;
     }
     if (WTSRegisterSessionNotification(g_hwnd, NOTIFY_FOR_THIS_SESSION)) {

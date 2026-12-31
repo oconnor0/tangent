@@ -19,6 +19,7 @@ enum Kind {
     Interruption,
     Pause,
     Resume,
+    Idle,
     Lock,
     Unlock,
     Shutdown,
@@ -68,6 +69,7 @@ fn kind_name(k: Kind) -> const u8[:] {
         Interruption => { return "interruption"; },
         Pause => { return "pause"; },
         Resume => { return "resume"; },
+        Idle => { return "idle"; },
         Lock => { return "lock"; },
         Unlock => { return "unlock"; },
         Shutdown => { return "shutdown"; },
@@ -83,6 +85,7 @@ fn parse_kind(s: const u8[:]) -> Kind {
     if s == "interruption" { return Kind.Interruption; }
     if s == "pause" { return Kind.Pause; }
     if s == "resume" { return Kind.Resume; }
+    if s == "idle" { return Kind.Idle; }
     if s == "lock" { return Kind.Lock; }
     if s == "unlock" { return Kind.Unlock; }
     if s == "shutdown" { return Kind.Shutdown; }
@@ -212,6 +215,14 @@ fn apply(out: u8[>..]&, t: Tracker&, kind: Kind, source: Source, ts: i64) -> boo
             if t.phase != Phase.Paused && t.phase != Phase.Interrupted { return false; }
             format_event_line(out, Event { ts: ts, kind: Kind.Resume, source: source });
             t.phase = Phase.Working;
+            t.since = ts;
+            t.auto_paused = false;
+            return true;
+        },
+        Idle => {
+            if t.phase == Phase.Idle { return false; }
+            format_event_line(out, Event { ts: ts, kind: Kind.Idle, source: source });
+            t.phase = Phase.Idle;
             t.since = ts;
             t.auto_paused = false;
             return true;

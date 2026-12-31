@@ -89,6 +89,8 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
             let _ = app::emit(t, data_path, model::Kind.Pause, model::Source.Hotkey, ts);
         } else if ev == platform::EV_RESUME {
             let _ = app::emit(t, data_path, model::Kind.Resume, model::Source.Hotkey, ts);
+        } else if ev == platform::EV_IDLE {
+            let _ = app::emit(t, data_path, model::Kind.Idle, model::Source.Hotkey, ts);
         } else if ev == platform::EV_LOCK {
             let _ = app::emit(t, data_path, model::Kind.Lock, model::Source.Lock, ts);
         } else if ev == platform::EV_UNLOCK {

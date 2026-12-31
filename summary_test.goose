@@ -217,6 +217,25 @@ fn check_crash_recovery() {
     let _ = delete_file(path);
 }
 
+fn check_idle_transition() {
+    let day0: i64 = 1767225600;
+    let base = testutil::temp_path("summary-idle");
+    let path = with_suffix(base, ".jsonl");
+    let _ = delete_file(path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, day0 + 3600);
+    add(text, t, model::Kind.Idle, model::Source.Hotkey, day0 + 3660);
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 3720);
+    add(text, t, model::Kind.Idle, model::Source.Hotkey, day0 + 3750);
+    testutil::check(model::append_log(path, text), "write idle transition log");
+    let day, found = summary::today_summary(path, day0 + 3800, false);
+    testutil::check(found, "idle transition day found");
+    testutil::check_eq_i64(day.work, 90, "idle stops work and resume starts it again");
+    testutil::check_eq_i64(day.work_stretches, 2, "idle splits work into two stretches");
+    let _ = delete_file(path);
+}
+
 fn main() {
     check_escape();
     check_summary_path();
@@ -224,5 +243,6 @@ fn main() {
     check_day_split();
     check_empty_log();
     check_crash_recovery();
+    check_idle_transition();
     print("summary_test: ok (", testutil::check_count, " checks)");
 }

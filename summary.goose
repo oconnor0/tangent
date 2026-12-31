@@ -185,6 +185,12 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                     since_source = ev.source;
                 }
             },
+            Idle => {
+                if phase != model::Phase.Idle { close_at(ev.ts); }
+                phase = model::Phase.Idle;
+                since = ev.ts;
+                since_source = ev.source;
+            },
             Shutdown => {
                 if phase != model::Phase.Idle { close_at(ev.ts); }
                 phase = model::Phase.Idle;
