@@ -26,6 +26,19 @@ hooks.
   because Windows reserves `Win+Shift+S` for Snipping Tool.)
 - Left click the tray icon for a status dialog; right click opens a context menu
   with **Status**, **Show HTML**, and **Quit**.
+- The tray icon shows the current state, using the same colors as the HTML
+  report and a consistent white glyph:
+
+  | State | Background | Glyph |
+  |---|---|---|
+  | Working | green `#2e7d32` | play triangle |
+  | Interrupted | orange `#c2410c` | stop square |
+  | Paused | blue `#1565c0` | pause bars |
+  | Distraction | purple `#8e24aa` | diamond flash for 3 seconds, then back to the underlying state |
+  | Idle | blue-gray `#546e7a` | dash |
+
+  The backgrounds were chosen so every glyph can be white with at least 5:1
+  contrast. The HTML interruption color uses the same `#c2410c`.
 - **Show HTML** generates `summary.html` beside the data file and opens it in
   the default browser (`xdg-open` on Linux, `ShellExecuteW` on Windows).
 - Auto pause when the screen is locked, auto resume when it is unlocked:
@@ -164,7 +177,8 @@ The test suite runs with `TANGENT_HEADLESS=1` and `TZ=UTC` and covers:
   content (tables, SVG graph, timeline, details), empty logs and crash recovery.
 - `summary.html` path resolution beside the data file and live summary generation.
 - Application glue: emitted log lines, status counts, live status text, tray
-  status text.
+  status text, and tray icon state mapping (`working`, `interrupted`, `paused`,
+  `idle`, and the 3-second distraction flash).
 - CLI parsing and errors.
 - End-to-end headless daemon runs: bounded loop (`start` + `stop`), `SIGTERM`
   marking a `shutdown` event, default `XDG_DATA_HOME` path, `summary` and
@@ -179,14 +193,15 @@ zig cc -target x86_64-windows-gnu -Wall -Wextra -c native.c -I <goose.h include 
 The actual Windows tray/hotkey/session behavior was not run on Windows in the
 Linux environment where this was developed. On Linux the X11 tray icon was
 verified on a live X11 display (MATE notification area): the daemon reported
-`tray=true hotkeys=true screen_lock=true`, logged `tray icon docked`, docked at
-27x22 with the orange pause icon drawn, and a synthetic right click opened the
-180x92 context menu (`Status`, `Show HTML`, `Quit`); selecting `Quit` exited
-cleanly. With the renamed `Tangent` hotkey set, the daemon again reported
-`hotkeys=true`, docked as `Tangent - working` at 27x22, and synthetic `q`, `w`,
-`e`, `r` KeyPress events produced `distraction`, `interruption`, `pause` and
-`resume` log entries. The live `Status` / `Show HTML` menu actions and the
-Windows runtime were not driven by the automated headless suite.
+`tray=true hotkeys=true screen_lock=true`, logged `tray icon docked`, and
+docked at 27x22. Live screenshots of the tray slot confirmed the status icons:
+green `#2e7d32` with the white play triangle while working, purple `#8e24aa`
+with the white diamond flash on a synthetic `q` event returning to green after
+about 3 seconds, orange `#c2410c` with the white stop square on `w`, blue
+`#1565c0` with the white pause bars on `e`, and green again on `r`. A synthetic
+right click opened the 180x92 context menu (`Status`, `Show HTML`, `Quit`);
+selecting `Quit` exited cleanly. The live `Status` / `Show HTML` menu actions
+and the Windows runtime were not driven by the automated headless suite.
 
 ## CI and releases
 
@@ -221,8 +236,8 @@ top of each workflow file (`v2026.8` at the time of writing).
 
 ## Windows executable icon
 
-`assets/tangent.ico` is the app icon and matches the orange pause icon drawn
-by the X11 tray code. Goose's sidecar has no linker resource input, so a plain
+`assets/tangent.ico` is the application icon. Goose's sidecar has no linker
+resource input, so a plain
 local `goose build tangent.goose -o tangent.exe` does **not** embed an icon
 into the PE file. At runtime the Windows tray loads the executable's icon
 resource if one is present (resource id `1` or `32512`) and otherwise falls

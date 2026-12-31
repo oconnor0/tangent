@@ -352,7 +352,7 @@ fn write_css(out: u8[>..]&) {
     out.append("tfoot td { font-weight: 600; border-top: 2px solid #dfe4e9; }\n");
     out.append(".legend { display: flex; gap: 1.25rem; flex-wrap: wrap; margin: .25rem 0 .75rem; font-size: .9rem; color: #39424b; }\n");
     out.append(".swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -.05rem; }\n");
-    out.append(".work { background: #2e7d32; } .interruption { background: #ef6c00; } .pause { background: #1565c0; } .distraction { background: #8e24aa; }\n");
+    out.append(".work { background: #2e7d32; } .interruption { background: #c2410c; } .pause { background: #1565c0; } .distraction { background: #8e24aa; }\n");
     out.append(".dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; }\n");
     out.append(".muted { color: #66727e; font-weight: 400; font-size: .88em; }\n");
     out.append("svg { display: block; width: 100%; height: auto; font-family: inherit; }\n");
@@ -466,7 +466,7 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
             format(out, y);
             out.append("' width='");
             format(out, int_px);
-            out.append("' height='20' fill='#ef6c00'><title>Interruptions ");
+            out.append("' height='20' fill='#c2410c'><title>Interruptions ");
             format_duration(out, d.interruption);
             out.append("</title></rect>");
             x += int_px;
@@ -533,7 +533,7 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
         let px = off * w / len;
         var pw = dur * w / len;
         if pw < 1 { pw = 1; }
-        let fill = if seg.kind == SpanKind.Work { "#2e7d32" } else if seg.kind == SpanKind.Interruption { "#ef6c00" } else { "#1565c0" };
+        let fill = if seg.kind == SpanKind.Work { "#2e7d32" } else if seg.kind == SpanKind.Interruption { "#c2410c" } else { "#1565c0" };
         out.append("<rect x='");
         format(out, x0 + px);
         out.append("' y='");

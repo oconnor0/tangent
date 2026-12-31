@@ -85,6 +85,33 @@ fn check_headless_lifecycle() {
                     "headless set_tooltip is a no-op");
     testutil::check(platform::it_platform_open_file("/tmp/tangent-show.html") == 0,
                     "headless open_file does not spawn a browser");
+
+    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_WORKING) == 1,
+                    "set tray working");
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_WORKING,
+                    "displayed tray working");
+    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_INTERRUPTED) == 1,
+                    "set tray interrupted");
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_INTERRUPTED,
+                    "displayed tray interrupted");
+    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_PAUSED) == 1,
+                    "set tray paused");
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_PAUSED,
+                    "displayed tray paused");
+    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_IDLE) == 1,
+                    "set tray idle");
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_IDLE,
+                    "displayed tray idle");
+    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_WORKING) == 1,
+                    "restore tray working");
+    testutil::check(platform::it_platform_flash_tray() == 1, "flash tray distraction");
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_DISTRACTION,
+                    "displayed tray distraction during flash");
+    testutil::check(platform::it_platform_set_tray_state(99) == 0, "invalid tray state rejected");
+    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_IDLE) == 1,
+                    "idle clears flash");
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_IDLE,
+                    "displayed tray idle after flash clear");
     platform::it_platform_shutdown();
     testutil::check(platform::it_platform_poll() == platform::EV_NONE, "shutdown leaves poll empty");
 }

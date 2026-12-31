@@ -74,6 +74,27 @@ enum {
     IT_CAP_LOCK = 4
 };
 
+/* Tray icon states shared with platform.goose. */
+enum {
+    IT_TRAY_WORKING = 0,
+    IT_TRAY_INTERRUPTED = 1,
+    IT_TRAY_PAUSED = 2,
+    IT_TRAY_IDLE = 3,
+    IT_TRAY_DISTRACTION = 4
+};
+
+/* Palette shared with summary.goose. Every background takes a white glyph
+   (all are >= 5:1 contrast with #ffffff). */
+#define IT_COLOR_WORKING_HEX "#2e7d32"
+#define IT_COLOR_INTERRUPTED_HEX "#c2410c"
+#define IT_COLOR_PAUSED_HEX "#1565c0"
+#define IT_COLOR_IDLE_HEX "#546e7a"
+#define IT_COLOR_DISTRACTION_HEX "#8e24aa"
+
+#define IT_FLASH_MS 3000
+static int g_tray_state = IT_TRAY_WORKING;
+static int64_t g_flash_until_ms = 0;
+
 #define IT_EVENT_QUEUE 64
 static int g_events[IT_EVENT_QUEUE];
 static int g_ev_head = 0;
@@ -100,6 +121,26 @@ static int pop_event(void) {
 static void clear_events(void) {
     g_ev_head = 0;
     g_ev_tail = 0;
+}
+
+static int64_t monotonic_ms(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+        return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+    }
+    return (int64_t)time(NULL) * 1000;
+#endif
+}
+
+static bool tray_flash_active(void) {
+    return g_flash_until_ms > 0 && monotonic_ms() < g_flash_until_ms;
+}
+
+static int tray_display_state(void) {
+    return tray_flash_active() ? IT_TRAY_DISTRACTION : g_tray_state;
 }
 
 /* --- data file helpers ------------------------------------------------- */
@@ -334,6 +375,14 @@ static unsigned long x11_alloc_color(Display *dpy, const char *name, unsigned lo
     return fallback;
 }
 
+static const char *x11_state_color(int state) {
+    if (state == IT_TRAY_INTERRUPTED) return IT_COLOR_INTERRUPTED_HEX;
+    if (state == IT_TRAY_PAUSED) return IT_COLOR_PAUSED_HEX;
+    if (state == IT_TRAY_IDLE) return IT_COLOR_IDLE_HEX;
+    if (state == IT_TRAY_DISTRACTION) return IT_COLOR_DISTRACTION_HEX;
+    return IT_COLOR_WORKING_HEX;
+}
+
 static void x11_draw_tray(void) {
     if (!g_dpy || !g_tray_window || !g_tray_gc) return;
     int screen = DefaultScreen(g_dpy);
@@ -343,24 +392,66 @@ static void x11_draw_tray(void) {
     int h = wa.height;
     if (w < 4) w = 22;
     if (h < 4) h = 22;
-    unsigned long bg = x11_alloc_color(g_dpy, "#ef6c00", WhitePixel(g_dpy, screen));
-    unsigned long fg = BlackPixel(g_dpy, screen);
+    int state = tray_display_state();
+    unsigned long bg = x11_alloc_color(g_dpy, x11_state_color(state), WhitePixel(g_dpy, screen));
+    unsigned long fg = x11_alloc_color(g_dpy, "#ffffff", WhitePixel(g_dpy, screen));
     XSetForeground(g_dpy, g_tray_gc, bg);
     XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, (unsigned)w, (unsigned)h);
     XSetForeground(g_dpy, g_tray_gc, fg);
-    XDrawRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, (unsigned)(w - 1), (unsigned)(h - 1));
-    /* pause bars, centered and scaled to the tray slot */
-    int bar_w = w / 5;
-    if (bar_w < 2) bar_w = 2;
-    int gap = bar_w;
-    int total = bar_w * 2 + gap;
-    int x0 = (w - total) / 2;
-    int y0 = h / 5;
-    int bar_h = h - y0 * 2;
-    if (bar_h < 4) bar_h = h;
-    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, x0, y0, (unsigned)bar_w, (unsigned)bar_h);
-    XFillRectangle(g_dpy, g_tray_window, g_tray_gc, x0 + bar_w + gap, y0,
-                    (unsigned)bar_w, (unsigned)bar_h);
+
+    if (state == IT_TRAY_WORKING) {
+        /* play triangle */
+        XPoint pts[3];
+        pts[0].x = (short)(w * 30 / 100);
+        pts[0].y = (short)(h * 22 / 100);
+        pts[1].x = (short)(w * 30 / 100);
+        pts[1].y = (short)(h * 78 / 100);
+        pts[2].x = (short)(w * 74 / 100);
+        pts[2].y = (short)(h / 2);
+        XFillPolygon(g_dpy, g_tray_window, g_tray_gc, pts, 3, Convex, CoordModeOrigin);
+    } else if (state == IT_TRAY_INTERRUPTED) {
+        /* stop square */
+        int sw = w * 46 / 100;
+        int sh = h * 46 / 100;
+        if (sw < 4) sw = 4;
+        if (sh < 4) sh = 4;
+        XFillRectangle(g_dpy, g_tray_window, g_tray_gc,
+                        (w - sw) / 2, (h - sh) / 2, (unsigned)sw, (unsigned)sh);
+    } else if (state == IT_TRAY_PAUSED) {
+        /* pause bars */
+        int bar_w = w / 5;
+        if (bar_w < 2) bar_w = 2;
+        int gap = bar_w;
+        int total = bar_w * 2 + gap;
+        int x0 = (w - total) / 2;
+        int y0 = h / 5;
+        int bar_h = h - y0 * 2;
+        if (bar_h < 4) bar_h = h;
+        XFillRectangle(g_dpy, g_tray_window, g_tray_gc, x0, y0,
+                        (unsigned)bar_w, (unsigned)bar_h);
+        XFillRectangle(g_dpy, g_tray_window, g_tray_gc, x0 + bar_w + gap, y0,
+                        (unsigned)bar_w, (unsigned)bar_h);
+    } else if (state == IT_TRAY_DISTRACTION) {
+        /* diamond spark */
+        XPoint pts[4];
+        pts[0].x = (short)(w / 2);
+        pts[0].y = (short)(h * 12 / 100);
+        pts[1].x = (short)(w * 86 / 100);
+        pts[1].y = (short)(h / 2);
+        pts[2].x = (short)(w / 2);
+        pts[2].y = (short)(h * 88 / 100);
+        pts[3].x = (short)(w * 14 / 100);
+        pts[3].y = (short)(h / 2);
+        XFillPolygon(g_dpy, g_tray_window, g_tray_gc, pts, 4, Convex, CoordModeOrigin);
+    } else {
+        /* idle dash */
+        int dash_w = w * 52 / 100;
+        int dash_h = h / 8;
+        if (dash_h < 2) dash_h = 2;
+        XFillRectangle(g_dpy, g_tray_window, g_tray_gc,
+                        (w - dash_w) / 2, (h - dash_h) / 2,
+                        (unsigned)dash_w, (unsigned)dash_h);
+    }
     XFlush(g_dpy);
 }
 
@@ -749,6 +840,10 @@ static int x11_run_menu(Display *dpy) {
 
 static int x11_poll_events(void) {
     if (!g_dpy) return pop_event();
+    if (g_flash_until_ms > 0 && !tray_flash_active()) {
+        g_flash_until_ms = 0;
+        x11_draw_tray();
+    }
     while (XPending(g_dpy) > 0) {
         XEvent ev;
         XNextEvent(g_dpy, &ev);
@@ -863,6 +958,7 @@ static void linux_shutdown(void) {
 
 static HWND g_hwnd = NULL;
 static HICON g_icon = NULL;
+static bool g_icon_owned = false;
 static UINT g_taskbar_created = 0;
 static int g_caps = 0;
 static const UINT WM_IT_TRAY = WM_APP + 1;
@@ -885,6 +981,115 @@ static void win_add_tray(void) {
     }
 }
 
+static HICON win_make_state_icon(int state) {
+    const int W = 32;
+    const int H = 32;
+    uint32_t bg;
+    if (state == IT_TRAY_INTERRUPTED) bg = 0xFFc2410cu;
+    else if (state == IT_TRAY_PAUSED) bg = 0xFF1565c0u;
+    else if (state == IT_TRAY_IDLE) bg = 0xFF546e7au;
+    else if (state == IT_TRAY_DISTRACTION) bg = 0xFF8e24aau;
+    else bg = 0xFF2e7d32u;
+    const uint32_t fg = 0xFFFFFFFFu;
+
+    BITMAPV5HEADER bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.bV5Size = sizeof(BITMAPV5HEADER);
+    bi.bV5Width = W;
+    bi.bV5Height = -H;
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
+
+    HDC hdc = GetDC(NULL);
+    if (!hdc) return NULL;
+    void *bits = NULL;
+    HBITMAP hbmColor = CreateDIBSection(hdc, (BITMAPINFO *)&bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    ReleaseDC(NULL, hdc);
+    if (!hbmColor || !bits) {
+        if (hbmColor) DeleteObject(hbmColor);
+        return NULL;
+    }
+    uint32_t *px = (uint32_t *)bits;
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) px[y * W + x] = bg;
+    }
+    if (state == IT_TRAY_WORKING) {
+        /* play triangle */
+        for (int y = 0; y < H; y++) {
+            for (int x = 9; x <= 24; x++) {
+                int dy = (24 - x) * 10 / 15;
+                if (y >= 16 - dy && y <= 16 + dy) px[y * W + x] = fg;
+            }
+        }
+    } else if (state == IT_TRAY_INTERRUPTED) {
+        /* stop square */
+        for (int y = 9; y <= 22; y++) {
+            for (int x = 9; x <= 22; x++) px[y * W + x] = fg;
+        }
+    } else if (state == IT_TRAY_PAUSED) {
+        /* pause bars */
+        for (int y = 7; y <= 24; y++) {
+            for (int x = 7; x <= 12; x++) px[y * W + x] = fg;
+            for (int x = 19; x <= 24; x++) px[y * W + x] = fg;
+        }
+    } else if (state == IT_TRAY_DISTRACTION) {
+        /* diamond spark */
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                int dx = x > 16 ? x - 16 : 16 - x;
+                int dy = y > 16 ? y - 16 : 16 - y;
+                if (dx + dy <= 11) px[y * W + x] = fg;
+            }
+        }
+    } else {
+        /* idle dash */
+        for (int y = 13; y <= 18; y++) {
+            for (int x = 7; x <= 24; x++) px[y * W + x] = fg;
+        }
+    }
+
+    unsigned char maskbits[32 * 4];
+    memset(maskbits, 0, sizeof(maskbits));
+    HBITMAP hbmMask = CreateBitmap(W, H, 1, 1, maskbits);
+    if (!hbmMask) {
+        DeleteObject(hbmColor);
+        return NULL;
+    }
+    ICONINFO ii;
+    memset(&ii, 0, sizeof(ii));
+    ii.fIcon = TRUE;
+    ii.hbmMask = hbmMask;
+    ii.hbmColor = hbmColor;
+    HICON icon = CreateIconIndirect(&ii);
+    DeleteObject(hbmMask);
+    DeleteObject(hbmColor);
+    return icon;
+}
+
+static void win_update_tray_icon(void) {
+    if (!g_hwnd) return;
+    HICON new_icon = win_make_state_icon(tray_display_state());
+    if (!new_icon) return;
+    HICON old = g_icon;
+    bool old_owned = g_icon_owned;
+    g_icon = new_icon;
+    g_icon_owned = true;
+    NOTIFYICONDATAW nid;
+    memset(&nid, 0, sizeof(nid));
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = g_hwnd;
+    nid.uID = 1;
+    nid.uFlags = NIF_ICON;
+    nid.hIcon = g_icon;
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+    if (old_owned && old) DestroyIcon(old);
+}
+
 static BOOL WINAPI win_console_handler(DWORD type) {
     if (g_termination_logged) return TRUE;
     g_termination_logged = 1;
@@ -900,6 +1105,7 @@ static BOOL WINAPI win_console_handler(DWORD type) {
 static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (g_taskbar_created && msg == g_taskbar_created) {
         win_add_tray();
+        win_update_tray_icon();
         return 0;
     }
     switch (msg) {
@@ -999,6 +1205,7 @@ static int32_t win_init(bool headless) {
     if (!g_icon) g_icon = LoadIconW(self, MAKEINTRESOURCEW(32512));
     if (!g_icon) g_icon = LoadIconW(NULL, MAKEINTRESOURCEW(32512)); /* IDI_APPLICATION */
     win_add_tray();
+    win_update_tray_icon();
 
     if (RegisterHotKey(g_hwnd, 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'Q') &&
         RegisterHotKey(g_hwnd, 2, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'W') &&
@@ -1016,6 +1223,10 @@ static int32_t win_init(bool headless) {
 }
 
 static int win_poll_events(void) {
+    if (g_flash_until_ms > 0 && !tray_flash_active()) {
+        g_flash_until_ms = 0;
+        win_update_tray_icon();
+    }
     if (g_hwnd) {
         MSG msg;
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
@@ -1101,6 +1312,11 @@ static void win_shutdown(void) {
         DestroyWindow(g_hwnd);
         g_hwnd = NULL;
     }
+    if (g_icon_owned && g_icon) {
+        DestroyIcon(g_icon);
+        g_icon = NULL;
+        g_icon_owned = false;
+    }
     g_caps = 0;
 }
 
@@ -1112,6 +1328,8 @@ int32_t it_platform_init(bool headless, it_bytes data_path) {
     clear_events();
     g_headless = headless ? 1 : 0;
     g_termination_logged = 0;
+    g_tray_state = IT_TRAY_WORKING;
+    g_flash_until_ms = 0;
     if (data_path.len > 0 && data_path.len < (int64_t)sizeof(g_data_path)) {
         memcpy(g_data_path, data_path.data, (size_t)data_path.len);
         g_data_path[data_path.len] = 0;
@@ -1158,6 +1376,32 @@ int32_t it_platform_poll(void) {
 #else
     return x11_poll_events();
 #endif
+}
+
+int32_t it_platform_set_tray_state(int32_t state) {
+    if (state < IT_TRAY_WORKING || state > IT_TRAY_DISTRACTION) return 0;
+    g_tray_state = (int)state;
+    if (state == IT_TRAY_IDLE) g_flash_until_ms = 0;
+#ifdef _WIN32
+    win_update_tray_icon();
+#else
+    x11_draw_tray();
+#endif
+    return 1;
+}
+
+int32_t it_platform_flash_tray(void) {
+    g_flash_until_ms = monotonic_ms() + IT_FLASH_MS;
+#ifdef _WIN32
+    win_update_tray_icon();
+#else
+    x11_draw_tray();
+#endif
+    return 1;
+}
+
+int32_t it_platform_tray_state(void) {
+    return (int32_t)tray_display_state();
 }
 
 /* Test hook: queue an event as the native event source would. */

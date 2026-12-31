@@ -22,6 +22,12 @@ let CAP_TRAY = 1;
 let CAP_HOTKEYS = 2;
 let CAP_LOCK = 4;
 
+let TRAY_WORKING = 0;
+let TRAY_INTERRUPTED = 1;
+let TRAY_PAUSED = 2;
+let TRAY_IDLE = 3;
+let TRAY_DISTRACTION = 4;
+
 extern fn it_platform_init(headless: bool, data_path: const u8[:]) -> i32 = "it_platform_init";
 extern fn it_platform_shutdown() = "it_platform_shutdown";
 extern fn it_platform_poll() -> i32 = "it_platform_poll";
@@ -37,6 +43,9 @@ extern fn it_platform_process_alive(pid: i64) -> bool = "it_platform_process_ali
 extern fn it_platform_platform_name(out: u8[>..]&) -> bool = "it_platform_platform_name";
 extern fn it_platform_inject_event(ev: i32) = "it_platform_inject_event";
 extern fn it_platform_open_file(path: const u8[:]) -> i32 = "it_platform_open_file";
+extern fn it_platform_set_tray_state(state: i32) -> i32 = "it_platform_set_tray_state";
+extern fn it_platform_flash_tray() -> i32 = "it_platform_flash_tray";
+extern fn it_platform_tray_state() -> i32 = "it_platform_tray_state";
 
 fn local_date(ts: i64) -> u8[>..] {
     var out: u8[>..] = [];

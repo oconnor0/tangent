@@ -96,7 +96,7 @@ fn check_main_day_html() {
     has_text(html, "20m 00s", "pause duration shown");
     has_text(html, "<td class='num'>3</td>", "distraction count cell");
     has_text(html, "fill='#2e7d32'", "work color in chart");
-    has_text(html, "fill='#ef6c00'", "interruption color in chart");
+    has_text(html, "fill='#c2410c'", "interruption color in chart");
     has_text(html, "fill='#1565c0'", "pause color in chart");
     has_text(html, "09:00:00", "segment start time");
     has_text(html, "11:00:00", "segment end time");

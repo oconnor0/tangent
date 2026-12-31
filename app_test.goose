@@ -139,9 +139,45 @@ fn check_live_status_and_auto_lock() {
     cleanup(path);
 }
 
+fn check_tray_state_mapping() {
+    let day0: i64 = 1767225600;
+    let t0:   i64 = day0 + 100;
+    let base = testutil::temp_path("app-tray");
+    let path = with_suffix(base, ".jsonl");
+    cleanup(path);
+
+    var t = model::new_tracker();
+    let _ = app::emit(t, path, model::Kind.Start, model::Source.Cli, t0);
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_WORKING,
+                    "tray working after start");
+    let _ = app::emit(t, path, model::Kind.Interruption, model::Source.Hotkey, t0 + 10);
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_INTERRUPTED,
+                    "tray interrupted after interruption");
+    let _ = app::emit(t, path, model::Kind.Pause, model::Source.Hotkey, t0 + 20);
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_PAUSED,
+                    "tray paused after pause");
+    let _ = app::emit(t, path, model::Kind.Resume, model::Source.Hotkey, t0 + 30);
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_WORKING,
+                    "tray working after resume");
+    let _ = app::emit(t, path, model::Kind.Lock, model::Source.Lock, t0 + 40);
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_PAUSED,
+                    "tray paused after screen lock");
+    let _ = app::emit(t, path, model::Kind.Unlock, model::Source.Unlock, t0 + 50);
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_WORKING,
+                    "tray working after unlock");
+    let _ = app::emit(t, path, model::Kind.Distraction, model::Source.Hotkey, t0 + 60);
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_DISTRACTION,
+                    "tray flashes distraction");
+    let _ = app::emit(t, path, model::Kind.Shutdown, model::Source.System, t0 + 70);
+    testutil::check(platform::it_platform_tray_state() == platform::TRAY_IDLE,
+                    "tray idle after shutdown");
+    cleanup(path);
+}
+
 fn main() {
     check_full_sequence();
     check_generate_live_html();
     check_live_status_and_auto_lock();
+    check_tray_state_mapping();
     print("app_test: ok (", testutil::check_count, " checks)");
 }

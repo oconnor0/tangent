@@ -19,8 +19,17 @@ fn update_tooltip(t: model::Tracker) {
     platform::it_platform_set_tooltip(text);
 }
 
-// Apply one event, append its log line(s), update the status file and tray
-// tooltip. Returns false when the transition was redundant.
+fn tray_state_for_phase(p: model::Phase) -> i32 {
+    match p {
+        Idle => { return platform::TRAY_IDLE; },
+        Working => { return platform::TRAY_WORKING; },
+        Interrupted => { return platform::TRAY_INTERRUPTED; },
+        Paused => { return platform::TRAY_PAUSED; },
+    }
+}
+
+// Apply one event, append its log line(s), update the status file, tray
+// icon and tray tooltip. Returns false when the transition was redundant.
 fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
          source: model::Source, ts: i64) -> bool {
     var lines: u8[>..] = [];
@@ -28,6 +37,11 @@ fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
     if !changed { return false; }
     let wrote = model::append_log(data_path, lines);
     model::write_status_file(data_path, t, true, ts);
+    if kind == model::Kind.Distraction {
+        let _ = platform::it_platform_flash_tray();
+    } else {
+        let _ = platform::it_platform_set_tray_state(tray_state_for_phase(t.phase));
+    }
     update_tooltip(t);
     return wrote;
 }
