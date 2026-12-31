@@ -1,30 +1,49 @@
 $ErrorActionPreference = 'Stop'
 if (-not $env:RUNNER_TEMP) { $env:RUNNER_TEMP = [System.IO.Path]::GetTempPath() }
 $root = Split-Path -Parent $PSScriptRoot
+
+function Fail([string]$message) {
+    Write-Host "::error::$message"
+    exit 1
+}
+
 Push-Location $root
 try {
     $tmp = Join-Path $env:RUNNER_TEMP "tangent-ci"
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 
     Get-ChildItem -Path . -Filter "*_test.goose" | Sort-Object Name | ForEach-Object {
-        Write-Host "== $($_.Name)"
+        $name = $_.Name
+        Write-Host "== $name"
         $exe = Join-Path $tmp ($_.BaseName + ".exe")
-        goose build $_.FullName -o $exe
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        & $exe
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $out = & goose build $_.FullName -o $exe 2>&1
+        $rc = $LASTEXITCODE
+        $out | Write-Host
+        if ($rc -ne 0) { Fail "goose build $name failed with exit code $rc" }
+        $out = & $exe 2>&1
+        $rc = $LASTEXITCODE
+        $out | Write-Host
+        if ($rc -ne 0) { Fail "$name failed with exit code $rc" }
     }
 
     Write-Host "== headless daemon smoke"
     $bin = Join-Path $tmp "tangent.exe"
-    goose build tangent.goose -o $bin
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $out = & goose build tangent.goose -o $bin 2>&1
+    $rc = $LASTEXITCODE
+    $out | Write-Host
+    if ($rc -ne 0) { Fail "goose build tangent.goose failed with exit code $rc" }
+
     $data = Join-Path $tmp "events.jsonl"
-    & $bin run --headless --ticks 3 --data $data
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    if (-not (Select-String -Path $data -Pattern '"event":"start"' -Quiet)) { Write-Error "start event missing"; exit 1 }
-    if (-not (Select-String -Path $data -Pattern '"event":"stop"' -Quiet)) { Write-Error "stop event missing"; exit 1 }
+    $out = & $bin run --headless --ticks 3 --data $data 2>&1
+    $rc = $LASTEXITCODE
+    $out | Write-Host
+    if ($rc -ne 0) { Fail "tangent.exe headless smoke failed with exit code $rc" }
+    if (-not (Select-String -Path $data -Pattern '"event":"start"' -Quiet)) { Fail "start event missing" }
+    if (-not (Select-String -Path $data -Pattern '"event":"stop"' -Quiet)) { Fail "stop event missing" }
     Write-Host "windows tests: ok"
+} catch {
+    Write-Host "::error::$($_.Exception.Message)"
+    exit 1
 } finally {
     Pop-Location
 }
