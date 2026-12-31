@@ -98,6 +98,16 @@ fn check_main_day_html() {
     has_text(html, ">Pause</text>", "daily chart pause column header");
     has_text(html, ">Dist</text>", "daily chart distraction column header");
     has_text(html, "x='1125'", "daily chart has four value columns");
+    has_text(html, "<th class='num'>Work</th><th class='num'>Pauses</th><th class='num'>Interruptions</th>",
+              "daily totals order is work, pause, interruption");
+    has_text(html, "<th class='num'>Longest pause</th><th class='num'>Longest interruption</th>",
+              "daily stats order is pause before interruption");
+    has_text(html, "<text x='980' y='12' text-anchor='end'>Pause</text><text x='1055' y='12' text-anchor='end'>Int</text>",
+              "chart columns order is work, pause, interruption");
+    let pause_bar = find(html, "height='20' fill='#1565c0'");
+    let int_bar = find(html, "height='20' fill='#c2410c'");
+    testutil::check(pause_bar >= 0 && int_bar > pause_bar,
+                     "chart stacks work, pause, interruption");
     has_text(html, "2026-01-01", "date shown");
     has_text(html, "1h 10m 00s", "work duration shown");
     has_text(html, "30m 00s", "interruption duration shown");

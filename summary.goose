@@ -387,7 +387,7 @@ fn write_css(out: u8[>..]&) {
 // --- HTML rendering -----------------------------------------------------
 
 fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
-    out.append("<table><thead><tr><th>Date</th><th class='num'>Work</th><th class='num'>Interruptions</th><th class='num'>Pauses</th><th class='num'>Tracked total</th><th class='num'>Work share</th><th class='num'>Distractions</th></tr></thead><tbody>");
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Work</th><th class='num'>Pauses</th><th class='num'>Interruptions</th><th class='num'>Tracked total</th><th class='num'>Work share</th><th class='num'>Distractions</th></tr></thead><tbody>");
     var total_work:  i64 = 0;
     var total_int:   i64 = 0;
     var total_pause: i64 = 0;
@@ -403,9 +403,9 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
         out.append("</td><td class='num'>");
         format_duration(out, d.work);
         out.append("</td><td class='num'>");
-        format_duration(out, d.interruption);
-        out.append("</td><td class='num'>");
         format_duration(out, d.pause);
+        out.append("</td><td class='num'>");
+        format_duration(out, d.interruption);
         out.append("</td><td class='num'>");
         format_duration(out, total);
         out.append("</td><td class='num'>");
@@ -420,9 +420,9 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
     out.append("</tbody><tfoot><tr><td>Total</td><td class='num'>");
     format_duration(out, total_work);
     out.append("</td><td class='num'>");
-    format_duration(out, total_int);
-    out.append("</td><td class='num'>");
     format_duration(out, total_pause);
+    out.append("</td><td class='num'>");
+    format_duration(out, total_int);
     out.append("</td><td class='num'>");
     format_duration(out, grand);
     out.append("</td><td class='num'>");
@@ -435,7 +435,7 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
 }
 
 fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
-    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest interruption</th><th class='num'>Longest pause</th></tr></thead><tbody>");
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest pause</th><th class='num'>Longest interruption</th></tr></thead><tbody>");
     var total_stretches: i64 = 0;
     var total_work:      i64 = 0;
     var max_work:        i64 = 0;
@@ -457,9 +457,9 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
         let avg = if d.work_stretches > 0 { d.work / d.work_stretches } else { 0 };
         format_duration(out, avg);
         out.append("</td><td class='num'>");
-        format_duration(out, d.longest_interruption);
-        out.append("</td><td class='num'>");
         format_duration(out, d.longest_pause);
+        out.append("</td><td class='num'>");
+        format_duration(out, d.longest_interruption);
         out.append("</td></tr>");
     }
     out.append("</tbody><tfoot><tr><td>Overall</td><td class='num'>");
@@ -470,9 +470,9 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
     let overall_avg = if total_stretches > 0 { total_work / total_stretches } else { 0 };
     format_duration(out, overall_avg);
     out.append("</td><td class='num'>");
-    format_duration(out, max_int);
-    out.append("</td><td class='num'>");
     format_duration(out, max_pause);
+    out.append("</td><td class='num'>");
+    format_duration(out, max_int);
     out.append("</td></tr></tfoot></table>");
 }
 
@@ -492,8 +492,8 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
     format_int(out, height, 10, 0, ' ');
     out.append("' role='img' aria-label='Daily work and interruption time'>");
     out.append("<text x='900' y='12' text-anchor='end'>Work</text>");
-    out.append("<text x='980' y='12' text-anchor='end'>Int</text>");
-    out.append("<text x='1055' y='12' text-anchor='end'>Pause</text>");
+    out.append("<text x='980' y='12' text-anchor='end'>Pause</text>");
+    out.append("<text x='1055' y='12' text-anchor='end'>Int</text>");
     out.append("<text x='1125' y='12' text-anchor='end'>Dist</text>");
     for d, i in days {
         let y = top + i * row_h;
@@ -528,18 +528,6 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
             out.append("</title></rect>");
             x += work_px;
         }
-        if int_px > 0 {
-            out.append("<rect x='");
-            format(out, x);
-            out.append("' y='");
-            format(out, y);
-            out.append("' width='");
-            format(out, int_px);
-            out.append("' height='20' fill='#c2410c'><title>Interruptions ");
-            format_duration(out, d.interruption);
-            out.append("</title></rect>");
-            x += int_px;
-        }
         if pause_px > 0 {
             out.append("<rect x='");
             format(out, x);
@@ -552,6 +540,18 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
             out.append("</title></rect>");
             x += pause_px;
         }
+        if int_px > 0 {
+            out.append("<rect x='");
+            format(out, x);
+            out.append("' y='");
+            format(out, y);
+            out.append("' width='");
+            format(out, int_px);
+            out.append("' height='20' fill='#c2410c'><title>Interruptions ");
+            format_duration(out, d.interruption);
+            out.append("</title></rect>");
+            x += int_px;
+        }
         out.append("<text x='900' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
@@ -560,12 +560,12 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&) {
         out.append("<text x='980' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
-        format_hm(out, d.interruption);
+        format_hm(out, d.pause);
         out.append("</text>");
         out.append("<text x='1055' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
-        format_hm(out, d.pause);
+        format_hm(out, d.interruption);
         out.append("</text>");
         out.append("<text x='1125' y='");
         format(out, y + 15);
@@ -699,10 +699,10 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
     out.append(" <span class='muted'>");
     format_duration(out, day.work);
     out.append(" work · ");
-    format_duration(out, day.interruption);
-    out.append(" interruptions · ");
     format_duration(out, day.pause);
     out.append(" pauses · ");
+    format_duration(out, day.interruption);
+    out.append(" interruptions · ");
     format_int(out, day.distractions, 10, 0, ' ');
     out.append(" distractions</span></h3>");
     render_timeline(out, day, segments, markers);
@@ -770,7 +770,7 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
     out.append("</section>\n");
 
     out.append("<section class='card'><h2>Work vs Interruption Time</h2>");
-    out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch pause'></span>Pauses</span><span><span class='swatch distraction'></span>Distractions</span></div>");
+    out.append("<div class='legend'><span><span class='swatch work'></span>Work</span><span><span class='swatch pause'></span>Pauses</span><span><span class='swatch interruption'></span>Interruptions</span><span><span class='swatch distraction'></span>Distractions</span></div>");
     render_daily_chart(out, days);
     out.append("</section>\n");
 
