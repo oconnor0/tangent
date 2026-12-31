@@ -86,6 +86,8 @@ fn check_main_day_html() {
                     "generate HTML");
     let html = read_all(html_path);
     has_text(html, "Tangent Summary", "title heading");
+    let version_text = str("· Version: ", platform::version(), " · Days: ");
+    has_text(html, version_text, "version shown");
     has_text(html, "Daily Totals", "totals section");
     has_text(html, "Daily Stats", "stats section");
     has_text(html, "Longest work stretch", "longest work stat");

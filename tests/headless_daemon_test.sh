@@ -14,7 +14,10 @@ fail() {
 }
 
 BIN="$TMP/tangent"
-goose build tangent.goose -o "$BIN" >/dev/null
+sh build.sh "$BIN" >/dev/null
+COMMIT="$(git rev-parse --short=6 HEAD)"
+"$BIN" help >"$TMP/help.out" 2>&1
+grep -q "tangent $COMMIT - track interruptions at work" "$TMP/help.out" || fail "help does not show version $COMMIT"
 
 # 1. Headless run with a bounded loop: starts idle, stop closes the run,
 #    status is not running.
@@ -61,6 +64,7 @@ grep -q '"state":"idle"' "$DEFAULT_LOG.status" || fail "default path status not 
 # 4. Summary and status CLI wiring.
 "$BIN" summary --data "$DATA" --out "$TMP/summary.html" --now 1767229200 >"$TMP/summary.out" 2>&1
 grep -q '<h1>Tangent Summary</h1>' "$TMP/summary.html" || fail "summary html missing heading"
+grep -q '· Version: ' "$TMP/summary.html" || fail "summary html missing version"
 grep -q 'Daily Totals' "$TMP/summary.html" || fail "summary html missing table section"
 grep -q '<svg' "$TMP/summary.html" || fail "summary html missing graph"
 "$BIN" status --data "$DATA" >"$TMP/status.out" 2>&1

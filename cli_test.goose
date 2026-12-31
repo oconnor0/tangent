@@ -77,7 +77,9 @@ fn main() {
     check(unknown.err == cli::ArgError.Unknown && unknown.arg == "--bogus", "unknown option");
 
     var usage: u8[>..] = [];
-    cli::usage_text(usage);
+    cli::usage_text(usage, "v9 (abc123)");
+    check(find(usage, "tangent v9 (abc123) - track interruptions at work") >= 0,
+          "usage lists version");
     check(find(usage, "Super+Shift+Q") >= 0, "usage lists distraction hotkey");
     check(find(usage, "tangent summary") >= 0, "usage lists summary command");
 

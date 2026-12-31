@@ -6,6 +6,7 @@ namespace platform;
 
 import std;
 import os;
+import buildinfo;
 
 let EV_NONE = 0;
 let EV_DISTRACTION = 1;
@@ -79,6 +80,10 @@ fn platform_name() -> u8[>..] {
     var out: u8[>..] = [];
     it_platform_platform_name(out);
     return out;
+}
+
+fn version() -> const u8[:] {
+    return buildinfo::VERSION;
 }
 
 fn default_data_path() -> u8[>..] {

@@ -42,7 +42,7 @@ try {
 
     Write-Host "== headless daemon smoke"
     $bin = Join-Path $tmp "tangent.exe"
-    $out = & goose build tangent.goose -o $bin 2>&1
+    $out = & (Join-Path $root "build.ps1") -Out $bin 2>&1
     $rc = $LASTEXITCODE
     $out | Write-Host
     $out | Out-File -FilePath $log -Append -Encoding utf8

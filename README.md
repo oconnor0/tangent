@@ -88,8 +88,8 @@ hooks.
 ## Build and run
 
 ```sh
-# Build an executable
-goose build tangent.goose -o tangent
+# Build an executable (embeds the git-derived version)
+sh build.sh tangent
 
 # Run the tray daemon (background/tray app)
 ./tangent

@@ -751,6 +751,8 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
         out.append(" · Date filter: ");
         html_escape(out, date_filter);
     }
+    out.append(" · Version: ");
+    html_escape(out, platform::version());
     out.append(" · Days: ");
     format_int(out, days.len, 10, 0, ' ');
     out.append("</p>\n");

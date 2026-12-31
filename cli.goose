@@ -127,8 +127,10 @@ fn parse_args(argv) -> Parsed {
     return Parsed { opts: opts, err: ArgError.None, arg: "" };
 }
 
-fn usage_text(out: u8[>..]&) {
-    out.append("tangent - track interruptions at work\n");
+fn usage_text(out: u8[>..]&, version: const u8[:]) {
+    out.append("tangent ");
+    out.append(version);
+    out.append(" - track interruptions at work\n");
     out.append("\n");
     out.append("Usage:\n");
     out.append("  tangent [run] [--data FILE] [--headless] [--ticks N]\n");

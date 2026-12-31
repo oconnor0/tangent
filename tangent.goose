@@ -38,7 +38,7 @@ fn arg_error_text(err: cli::ArgError) -> const u8[:] {
 
 fn run_help() -> i32 {
     var text: u8[>..] = [];
-    cli::usage_text(text);
+    cli::usage_text(text, platform::version());
     write_stdout(text);
     return 0;
 }
