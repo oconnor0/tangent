@@ -29,14 +29,14 @@ try {
         $out | Write-Host
         $out | Out-File -FilePath $log -Append -Encoding utf8
         if ($rc -ne 0) {
-            Fail "goose build $name failed with exit code $rc: $(ErrorText $out)"
+            Fail "goose build $name failed with exit code ${rc}: $(ErrorText $out)"
         }
         $out = & $exe 2>&1
         $rc = $LASTEXITCODE
         $out | Write-Host
         $out | Out-File -FilePath $log -Append -Encoding utf8
         if ($rc -ne 0) {
-            Fail "$name failed with exit code $rc: $(ErrorText $out)"
+            Fail "$name failed with exit code ${rc}: $(ErrorText $out)"
         }
     }
 
