@@ -221,7 +221,7 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         if gap < 2 { gap = 2; }
         let group_w = 3 * dot + 2 * gap;
         let x0 = (w - group_w) / 2;
-        let y0 = gy0 + (glyph_h - dot) / 2;
+        let y0 = gy1 - dot + 1;
         if y < y0 || y >= y0 + dot { return false; }
         if x >= x0 && x < x0 + dot { return true; }
         if x >= x0 + dot + gap && x < x0 + 2 * dot + gap { return true; }
