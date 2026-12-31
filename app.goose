@@ -38,9 +38,9 @@ fn emit(t: model::Tracker&, data_path: const u8[:], kind: model::Kind,
     let wrote = model::append_log(data_path, lines);
     model::write_status_file(data_path, t, true, ts);
     if kind == model::Kind.Distraction {
-        let _ = platform::it_platform_flash_tray();
+        let _ = platform::set_tray_state(platform::TRAY_DISTRACTION);
     } else {
-        let _ = platform::it_platform_set_tray_state(tray_state_for_phase(t.phase));
+        let _ = platform::set_tray_state(tray_state_for_phase(t.phase));
     }
     update_tooltip(t);
     return wrote;

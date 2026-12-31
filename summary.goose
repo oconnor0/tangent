@@ -733,7 +733,7 @@ fn generate_file(data_path: const u8[:], out_path: const u8[:], date_filter: con
     let shown = filter_days(days, date_filter);
     var html: u8[>..] = [];
     render_html(html, shown, segments, markers, data_path, now, date_filter);
-    platform::it_platform_ensure_parent_dir(out_path);
+    platform::ensure_parent_dir(out_path);
     return write_file_atomic(out_path, html);
 }
 

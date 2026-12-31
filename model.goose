@@ -265,7 +265,7 @@ fn logic_is_lock(s: Source) -> bool {
 
 // Append the log content, creating parent directories first.
 fn append_log(path: const u8[:], text: const u8[:]) -> bool {
-    platform::it_platform_ensure_parent_dir(path);
+    platform::ensure_parent_dir(path);
     return append_file(path, text);
 }
 
@@ -308,7 +308,7 @@ fn write_status_file(data_path: const u8[:], t: Tracker, running: bool, now: i64
     };
     out.push('\n');
     let p = status_path(data_path);
-    platform::it_platform_ensure_parent_dir(p);
+    platform::ensure_parent_dir(p);
     write_file_atomic(p, out);
 }
 

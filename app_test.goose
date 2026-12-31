@@ -148,28 +148,28 @@ fn check_tray_state_mapping() {
 
     var t = model::new_tracker();
     let _ = app::emit(t, path, model::Kind.Start, model::Source.Cli, t0);
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_WORKING,
+    testutil::check(platform::tray_state() == platform::TRAY_WORKING,
                     "tray working after start");
     let _ = app::emit(t, path, model::Kind.Interruption, model::Source.Hotkey, t0 + 10);
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_INTERRUPTED,
+    testutil::check(platform::tray_state() == platform::TRAY_INTERRUPTED,
                     "tray interrupted after interruption");
     let _ = app::emit(t, path, model::Kind.Pause, model::Source.Hotkey, t0 + 20);
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_PAUSED,
+    testutil::check(platform::tray_state() == platform::TRAY_PAUSED,
                     "tray paused after pause");
     let _ = app::emit(t, path, model::Kind.Resume, model::Source.Hotkey, t0 + 30);
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_WORKING,
+    testutil::check(platform::tray_state() == platform::TRAY_WORKING,
                     "tray working after resume");
     let _ = app::emit(t, path, model::Kind.Lock, model::Source.Lock, t0 + 40);
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_PAUSED,
+    testutil::check(platform::tray_state() == platform::TRAY_PAUSED,
                     "tray paused after screen lock");
     let _ = app::emit(t, path, model::Kind.Unlock, model::Source.Unlock, t0 + 50);
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_WORKING,
+    testutil::check(platform::tray_state() == platform::TRAY_WORKING,
                     "tray working after unlock");
     let _ = app::emit(t, path, model::Kind.Distraction, model::Source.Hotkey, t0 + 60);
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_DISTRACTION,
+    testutil::check(platform::tray_state() == platform::TRAY_DISTRACTION,
                     "tray flashes distraction");
     let _ = app::emit(t, path, model::Kind.Shutdown, model::Source.System, t0 + 70);
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_IDLE,
+    testutil::check(platform::tray_state() == platform::TRAY_IDLE,
                     "tray idle after shutdown");
     cleanup(path);
 }

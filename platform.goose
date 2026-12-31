@@ -1,9 +1,11 @@
 // Native platform layer: tray icon, global hotkeys, screen lock, shutdown,
-// local time and path helpers. The C side is in native.c.
+// local time and path helpers. The C side is in native.c; the tray geometry
+// and pure tray/path policy live here so they are memory-safe Goose.
 
 namespace platform;
 
 import std;
+import os;
 
 let EV_NONE = 0;
 let EV_DISTRACTION = 1;
@@ -17,6 +19,7 @@ let EV_SHUTDOWN = 8;
 let EV_LOGOFF = 9;
 let EV_QUIT = 10;
 let EV_SHOW_HTML = 11;
+let EV_TRAY_RESIZE = 12;
 
 let CAP_TRAY = 1;
 let CAP_HOTKEYS = 2;
@@ -28,13 +31,21 @@ let TRAY_PAUSED:      i32 = 2;
 let TRAY_IDLE:        i32 = 3;
 let TRAY_DISTRACTION: i32 = 4;
 
+let TRAY_FLASH_SECONDS: i64 = 3;
+
+let SHAPE_DASH = 0;
+let SHAPE_PLAY = 1;
+let SHAPE_BARS = 2;
+let SHAPE_STOP = 3;
+let SHAPE_DIAMOND = 4;
+
+var tray_state_value: i32 = TRAY_WORKING;
+
 extern fn it_platform_init(headless: bool, data_path: const u8[:]) -> i32 = "it_platform_init";
 extern fn it_platform_shutdown() = "it_platform_shutdown";
 extern fn it_platform_poll() -> i32 = "it_platform_poll";
 extern fn it_platform_show_status(text: const u8[:]) -> i32 = "it_platform_show_status";
 extern fn it_platform_set_tooltip(text: const u8[:]) -> i32 = "it_platform_set_tooltip";
-extern fn it_platform_default_data_path(out: u8[>..]&) -> bool = "it_platform_default_data_path";
-extern fn it_platform_ensure_parent_dir(path: const u8[:]) -> bool = "it_platform_ensure_parent_dir";
 extern fn it_platform_local_date(ts: i64, out: u8[>..]&) -> bool = "it_platform_local_date";
 extern fn it_platform_local_time(ts: i64, out: u8[>..]&) -> bool = "it_platform_local_time";
 extern fn it_platform_local_day_start(ts: i64) -> i64 = "it_platform_local_day_start";
@@ -43,10 +54,9 @@ extern fn it_platform_process_alive(pid: i64) -> bool = "it_platform_process_ali
 extern fn it_platform_platform_name(out: u8[>..]&) -> bool = "it_platform_platform_name";
 extern fn it_platform_inject_event(ev: i32) = "it_platform_inject_event";
 extern fn it_platform_open_file(path: const u8[:]) -> i32 = "it_platform_open_file";
-extern fn it_platform_set_tray_state(state: i32) -> i32 = "it_platform_set_tray_state";
-extern fn it_platform_flash_tray() -> i32 = "it_platform_flash_tray";
-extern fn it_platform_tray_state() -> i32 = "it_platform_tray_state";
-extern fn it_platform_shape_pixel(state: i64, x: i64, y: i64, w: i64, h: i64) -> bool = "it_platform_shape_pixel";
+extern fn it_platform_tray_size(w: i32&, h: i32&) = "it_platform_tray_size";
+extern fn it_platform_set_tray_mask(state: i32, w: i32, h: i32,
+                                     mask: const u8[:]) -> i32 = "it_platform_set_tray_mask";
 
 fn local_date(ts: i64) -> u8[>..] {
     var out: u8[>..] = [];
@@ -64,14 +74,172 @@ fn local_day_start(ts: i64) -> i64 {
     return it_platform_local_day_start(ts);
 }
 
-fn default_data_path() -> u8[>..] {
-    var out: u8[>..] = [];
-    it_platform_default_data_path(out);
-    return out;
-}
-
 fn platform_name() -> u8[>..] {
     var out: u8[>..] = [];
     it_platform_platform_name(out);
     return out;
+}
+
+fn default_data_path() -> u8[>..] {
+    var out:   u8[>..] = [];
+    var value: u8[>..] = [];
+    if platform_name() == "windows" {
+        if env("LOCALAPPDATA", value) && value.len > 0 {
+            out.append(value);
+            out.append("\\tangent\\events.jsonl");
+            return out;
+        }
+        value.clear();
+        if env("USERPROFILE", value) && value.len > 0 {
+            out.append(value);
+            out.append("\\AppData\\Local\\tangent\\events.jsonl");
+            return out;
+        }
+        return out;
+    }
+    if env("XDG_DATA_HOME", value) && value.len > 0 {
+        out.append(value);
+        out.append("/tangent/events.jsonl");
+        return out;
+    }
+    value.clear();
+    if env("HOME", value) && value.len > 0 {
+        out.append(value);
+        out.append("/.local/share/tangent/events.jsonl");
+        return out;
+    }
+    return out;
+}
+
+fn ensure_parent_dir(path: const u8[:]) -> bool {
+    if path.len <= 0 { return false; }
+    var last: i64 = -1;
+    for c, i in path {
+        if c == '/' || c == '\\' { last = i; }
+    }
+    if last <= 0 { return true; }
+    for i in 1..last {
+        if path[i] == '/' || path[i] == '\\' {
+            var dir: u8[>..] = [];
+            dir.append(path[0..i]);
+            let _ = make_dir(dir);
+        }
+    }
+    var parent: u8[>..] = [];
+    parent.append(path[0..last]);
+    let _ = make_dir(parent);
+    return true;
+}
+
+fn shape_for_state(state: i32) -> i32 {
+    if state == TRAY_WORKING { return SHAPE_PLAY; }
+    if state == TRAY_INTERRUPTED { return SHAPE_STOP; }
+    if state == TRAY_PAUSED { return SHAPE_BARS; }
+    if state == TRAY_DISTRACTION { return SHAPE_DIAMOND; }
+    return SHAPE_DASH;
+}
+
+// Whether the glyph covers pixel (x, y) in a w x h icon. Both the X11 and
+// Windows tray renderers draw from this exact mask, so the geometries match
+// pixel for pixel at the same size. The glyph is laid out in a centered
+// square of side min(w, h).
+fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
+    let shape = shape_for_state(state);
+    var s = w;
+    if h < s { s = h; }
+    if s < 4 { s = 4; }
+    var edge_pad = s / 7;
+    if edge_pad < 2 { edge_pad = 2; }
+    var glyph_h = s - 2 * edge_pad;
+    if glyph_h < 4 { glyph_h = 4; }
+    let gy0 = (h - glyph_h) / 2;
+    let gy1 = gy0 + glyph_h - 1;
+    let cx = w / 2;
+
+    if shape == SHAPE_PLAY {
+        if y < gy0 || y > gy1 { return false; }
+        var ed = y - gy0;
+        if gy1 - y < ed { ed = gy1 - y; }
+        var max_ed = (glyph_h - 1) / 2;
+        if max_ed < 1 { max_ed = 1; }
+        var width_px = s * 64 / 100 + 1;
+        if width_px < 3 { width_px = 3; }
+        if (w - width_px) % 2 != 0 { width_px -= 1; }
+        let left = (w - width_px) / 2;
+        let span = (width_px - 1) * ed / max_ed;
+        return x >= left && x <= left + span;
+    }
+    if shape == SHAPE_STOP {
+        var side = glyph_h;
+        if side < 4 { side = 4; }
+        let x0 = (w - side) / 2;
+        let y0 = gy0;
+        return x >= x0 && x < x0 + side && y >= y0 && y < y0 + side;
+    }
+    if shape == SHAPE_BARS {
+        var bar_w = s * 23 / 100;
+        if bar_w < 2 { bar_w = 2; }
+        var gap = bar_w;
+        if (w - (2 * bar_w + gap)) % 2 != 0 {
+            if gap > 2 { gap -= 1; } else { gap += 1; }
+        }
+        let total = bar_w * 2 + gap;
+        let x0 = (w - total) / 2;
+        if y < gy0 || y > gy1 { return false; }
+        if x >= x0 && x < x0 + bar_w { return true; }
+        if x >= x0 + bar_w + gap && x < x0 + 2 * bar_w + gap { return true; }
+        return false;
+    }
+    if shape == SHAPE_DIAMOND {
+        if y < gy0 || y > gy1 { return false; }
+        var ed = y - gy0;
+        if gy1 - y < ed { ed = gy1 - y; }
+        var adx = cx - x;
+        if x > cx { adx = x - cx; }
+        return adx <= ed;
+    }
+    // idle dash
+    var dw = s * 52 / 100;
+    if dw < 3 { dw = 3; }
+    var dh = (s * 18 + 50) / 100;
+    if dh < 2 { dh = 2; }
+    let x0 = (w - dw) / 2;
+    let y0 = (h - dh) / 2;
+    return x >= x0 && x < x0 + dw && y >= y0 && y < y0 + dh;
+}
+
+fn build_tray_mask(state: i32, w: i64, h: i64) -> u8[>..] {
+    var mask: u8[>..] = [];
+    var y:    i64     = 0;
+    while y < h {
+        var x: i64 = 0;
+        while x < w {
+            if shape_pixel(state, x, y, w, h) {
+                mask.push(1);
+            } else {
+                mask.push(0);
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    return mask;
+}
+
+fn set_tray_state(state: i32) -> i32 {
+    if state < TRAY_WORKING || state > TRAY_DISTRACTION { return 0; }
+    tray_state_value = state;
+    var w: i32 = 0;
+    var h: i32 = 0;
+    it_platform_tray_size(w, h);
+    let mask = build_tray_mask(state, w, h);
+    return it_platform_set_tray_mask(state, w, h, mask);
+}
+
+fn refresh_tray() -> i32 {
+    return set_tray_state(tray_state_value);
+}
+
+fn tray_state() -> i32 {
+    return tray_state_value;
 }

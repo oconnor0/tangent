@@ -72,7 +72,8 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
         return 1;
     }
 
-    var iterations: i64 = 0;
+    var iterations:  i64 = 0;
+    var flash_until: i64 = 0;
     var abrupt = false;
     loop {
         if opts.has_ticks && iterations >= opts.ticks { break; }
@@ -80,7 +81,9 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
         let ev = platform::it_platform_poll();
         let ts = app::current_ts();
         if ev == platform::EV_DISTRACTION {
-            let _ = app::emit(t, data_path, model::Kind.Distraction, model::Source.Hotkey, ts);
+            if app::emit(t, data_path, model::Kind.Distraction, model::Source.Hotkey, ts) {
+                flash_until = ts + platform::TRAY_FLASH_SECONDS;
+            }
         } else if ev == platform::EV_INTERRUPTION {
             let _ = app::emit(t, data_path, model::Kind.Interruption, model::Source.Hotkey, ts);
         } else if ev == platform::EV_PAUSE {
@@ -91,6 +94,8 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
             let _ = app::emit(t, data_path, model::Kind.Lock, model::Source.Lock, ts);
         } else if ev == platform::EV_UNLOCK {
             let _ = app::emit(t, data_path, model::Kind.Unlock, model::Source.Unlock, ts);
+        } else if ev == platform::EV_TRAY_RESIZE {
+            let _ = platform::refresh_tray();
         } else if ev == platform::EV_TRAY {
             let text = app::status_text(t, data_path, ts, true);
             platform::it_platform_show_status(text);
@@ -109,6 +114,13 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
         } else if ev == platform::EV_SHUTDOWN || ev == platform::EV_LOGOFF {
             abrupt = true;
             break;
+        }
+        if flash_until > 0 && platform::tray_state() != platform::TRAY_DISTRACTION {
+            flash_until = 0;
+        }
+        if flash_until > 0 && ts >= flash_until {
+            flash_until = 0;
+            let _ = platform::set_tray_state(app::tray_state_for_phase(t.phase));
         }
         if headless {
             sleep_ms(2);

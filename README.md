@@ -23,7 +23,10 @@ hooks.
 
   All four are left-hand chords: hold left Super with the thumb, left Shift
   with the pinky, and tap Q/W/E/R with the other fingers. (S was avoided
-  because Windows reserves `Win+Shift+S` for Snipping Tool.)
+  because Windows reserves `Win+Shift+S` for Snipping Tool.) On Windows each
+  chord is registered independently; if `RegisterHotKey` fails for a chord
+  (reserved by Windows or already claimed by another app), Tangent falls back
+  to a `WH_KEYBOARD_LL` hook for that chord.
 - Left click the tray icon for a status dialog; right click opens a context menu
   with **Status**, **Show HTML**, and **Quit**.
 - The tray icon shows the current state, using the same colors as the HTML
@@ -39,8 +42,9 @@ hooks.
 
   The backgrounds were chosen so every glyph can be white with at least 5:1
   contrast. The HTML interruption color uses the same `#c2410c`.
-- All symbols come from one shared pixel mask (`tray_shape_pixel()` in
-  `native.c`), so the X11 and Windows renderers draw the same geometry. In the
+- All symbols come from one shared pixel mask (`shape_pixel()` in
+  `platform.goose`, built into a bitmap and handed to the C renderers), so the
+  X11 and Windows renderers draw the same geometry. In the
   27x22 X11 tray slot, the play triangle, stop square and pause bars are all
   16 px tall; the stop square is 16x16 and the pause bars are two 5x16 bars.
 - **Show HTML** generates `summary.html` beside the data file and opens it in

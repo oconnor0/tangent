@@ -40,7 +40,7 @@ fn check_default_path_and_dirs() {
     var target: u8[>..] = [];
     target.append(dir);
     target.append("/outer/inner/events.jsonl");
-    testutil::check(platform::it_platform_ensure_parent_dir(target), "ensure parent returns true");
+    testutil::check(platform::ensure_parent_dir(target), "ensure parent returns true");
     var inner: u8[>..] = [];
     inner.append(dir);
     inner.append("/outer/inner");
@@ -86,32 +86,29 @@ fn check_headless_lifecycle() {
     testutil::check(platform::it_platform_open_file("/tmp/tangent-show.html") == 0,
                     "headless open_file does not spawn a browser");
 
-    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_WORKING) == 1,
+    testutil::check(platform::set_tray_state(platform::TRAY_WORKING) == 1,
                     "set tray working");
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_WORKING,
+    testutil::check(platform::tray_state() == platform::TRAY_WORKING,
                     "displayed tray working");
-    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_INTERRUPTED) == 1,
+    testutil::check(platform::set_tray_state(platform::TRAY_INTERRUPTED) == 1,
                     "set tray interrupted");
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_INTERRUPTED,
+    testutil::check(platform::tray_state() == platform::TRAY_INTERRUPTED,
                     "displayed tray interrupted");
-    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_PAUSED) == 1,
+    testutil::check(platform::set_tray_state(platform::TRAY_PAUSED) == 1,
                     "set tray paused");
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_PAUSED,
+    testutil::check(platform::tray_state() == platform::TRAY_PAUSED,
                     "displayed tray paused");
-    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_IDLE) == 1,
+    testutil::check(platform::set_tray_state(platform::TRAY_IDLE) == 1,
                     "set tray idle");
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_IDLE,
+    testutil::check(platform::tray_state() == platform::TRAY_IDLE,
                     "displayed tray idle");
-    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_WORKING) == 1,
+    testutil::check(platform::set_tray_state(platform::TRAY_DISTRACTION) == 1,
+                    "set tray distraction");
+    testutil::check(platform::tray_state() == platform::TRAY_DISTRACTION,
+                    "displayed tray distraction");
+    testutil::check(platform::set_tray_state(99) == 0, "invalid tray state rejected");
+    testutil::check(platform::set_tray_state(platform::TRAY_WORKING) == 1,
                     "restore tray working");
-    testutil::check(platform::it_platform_flash_tray() == 1, "flash tray distraction");
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_DISTRACTION,
-                    "displayed tray distraction during flash");
-    testutil::check(platform::it_platform_set_tray_state(99) == 0, "invalid tray state rejected");
-    testutil::check(platform::it_platform_set_tray_state(platform::TRAY_IDLE) == 1,
-                    "idle clears flash");
-    testutil::check(platform::it_platform_tray_state() == platform::TRAY_IDLE,
-                    "displayed tray idle after flash clear");
     platform::it_platform_shutdown();
     testutil::check(platform::it_platform_poll() == platform::EV_NONE, "shutdown leaves poll empty");
 }
@@ -121,7 +118,7 @@ fn shape_height(state: i32, w: i32, h: i32) -> i64 {
     var bottom: i64 = -1;
     for y in h {
         for x in w {
-            if platform::it_platform_shape_pixel(state, x, y, w, h) {
+            if platform::shape_pixel(state, x, y, w, h) {
                 if y < top { top = y; }
                 if y > bottom { bottom = y; }
             }
@@ -143,8 +140,8 @@ fn check_shape_geometry() {
         testutil::check_eq_i64(shape_height(st, 32, 32), 24, "Windows symbol height is 24 of 32");
         for y in 22 {
             for x in 27 {
-                let p = platform::it_platform_shape_pixel(st, x, y, 27, 22);
-                let mirrored_v = platform::it_platform_shape_pixel(st, x, 21 - y, 27, 22);
+                let p = platform::shape_pixel(st, x, y, 27, 22);
+                let mirrored_v = platform::shape_pixel(st, x, 21 - y, 27, 22);
                 testutil::check(p == mirrored_v, "X11 symbol is vertically symmetric");
             }
         }
@@ -152,8 +149,8 @@ fn check_shape_geometry() {
     for st in [platform::TRAY_PAUSED, platform::TRAY_DISTRACTION] {
         for y in 22 {
             for x in 27 {
-                let p = platform::it_platform_shape_pixel(st, x, y, 27, 22);
-                let mirrored_h = platform::it_platform_shape_pixel(st, 26 - x, y, 27, 22);
+                let p = platform::shape_pixel(st, x, y, 27, 22);
+                let mirrored_h = platform::shape_pixel(st, 26 - x, y, 27, 22);
                 testutil::check(p == mirrored_h, "X11 symbol is horizontally symmetric");
             }
         }
@@ -162,7 +159,7 @@ fn check_shape_geometry() {
     var stop_count: i64 = 0;
     for y in 22 {
         for x in 27 {
-            if platform::it_platform_shape_pixel(platform::TRAY_INTERRUPTED, x, y, 27, 22) {
+            if platform::shape_pixel(platform::TRAY_INTERRUPTED, x, y, 27, 22) {
                 stop_count += 1;
             }
         }
@@ -172,7 +169,7 @@ fn check_shape_geometry() {
     var pause_count: i64 = 0;
     for y in 22 {
         for x in 27 {
-            if platform::it_platform_shape_pixel(platform::TRAY_PAUSED, x, y, 27, 22) {
+            if platform::shape_pixel(platform::TRAY_PAUSED, x, y, 27, 22) {
                 pause_count += 1;
             }
         }

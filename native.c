@@ -2,8 +2,10 @@
  *
  * Implements the tray icon, global hotkeys, screen-lock detection and the
  * shutdown/logoff hooks for Linux (X11 + systemd-logind) and Windows
- * (Win32).  All state-changing policy lives in Goose; this file only
- * translates platform events into the small event-code queue below.
+ * (Win32).  All state-changing policy and the tray glyph geometry live in
+ * Goose (platform.goose, app.goose); this file only translates platform
+ * events into the small event-code queue below and renders the bitmap mask
+ * built by Goose.
  */
 
 #include "goose.h"
@@ -15,7 +17,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <time.h>
 
 #ifdef _WIN32
@@ -64,7 +65,8 @@ enum {
     IT_EV_SHUTDOWN = 8,
     IT_EV_LOGOFF = 9,
     IT_EV_QUIT = 10,
-    IT_EV_SHOW_HTML = 11
+    IT_EV_SHOW_HTML = 11,
+    IT_EV_TRAY_RESIZE = 12
 };
 
 /* Capability bits returned by it_platform_init. */
@@ -83,6 +85,10 @@ enum {
     IT_TRAY_DISTRACTION = 4
 };
 
+/* Event codes produced by hotkey ids 1..4 / X11 keycodes 0..3. */
+static const int HOTKEY_EVENTS[4] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
+                                       IT_EV_PAUSE, IT_EV_RESUME};
+
 /* Palette shared with summary.goose. Every background takes a white glyph
    (all are >= 5:1 contrast with #ffffff). */
 #define IT_COLOR_WORKING_HEX "#2e7d32"
@@ -91,9 +97,11 @@ enum {
 #define IT_COLOR_IDLE_HEX "#546e7a"
 #define IT_COLOR_DISTRACTION_HEX "#8e24aa"
 
-#define IT_FLASH_MS 3000
+#define IT_TRAY_MASK_MAX 64
 static int g_tray_state = IT_TRAY_WORKING;
-static int64_t g_flash_until_ms = 0;
+static unsigned char g_tray_mask[IT_TRAY_MASK_MAX * IT_TRAY_MASK_MAX];
+static int g_tray_mask_w = 0;
+static int g_tray_mask_h = 0;
 
 #define IT_EVENT_QUEUE 64
 static int g_events[IT_EVENT_QUEUE];
@@ -123,145 +131,23 @@ static void clear_events(void) {
     g_ev_tail = 0;
 }
 
-static int64_t monotonic_ms(void) {
-#ifdef _WIN32
-    return (int64_t)GetTickCount64();
-#else
-    struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
-        return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
-    }
-    return (int64_t)time(NULL) * 1000;
-#endif
+/* Copy a Goose byte slice into a NUL-terminated buffer. */
+static const char *copy_text(it_bytes text, char *buf, size_t cap) {
+    size_t n = text.len > 0 ? (size_t)text.len : 0;
+    if (n >= cap) n = cap - 1;
+    if (n > 0) memcpy(buf, text.data, n);
+    buf[n] = 0;
+    return buf;
 }
 
-static bool tray_flash_active(void) {
-    return g_flash_until_ms > 0 && monotonic_ms() < g_flash_until_ms;
-}
-
-static int tray_display_state(void) {
-    return tray_flash_active() ? IT_TRAY_DISTRACTION : g_tray_state;
-}
-
-/* Shapes shared by the X11 and Windows tray renderers. */
-enum {
-    IT_SHAPE_DASH = 0,
-    IT_SHAPE_PLAY = 1,
-    IT_SHAPE_BARS = 2,
-    IT_SHAPE_STOP = 3,
-    IT_SHAPE_DIAMOND = 4
-};
-
-static int tray_shape_for_state(int state) {
-    if (state == IT_TRAY_WORKING) return IT_SHAPE_PLAY;
-    if (state == IT_TRAY_INTERRUPTED) return IT_SHAPE_STOP;
-    if (state == IT_TRAY_PAUSED) return IT_SHAPE_BARS;
-    if (state == IT_TRAY_DISTRACTION) return IT_SHAPE_DIAMOND;
-    return IT_SHAPE_DASH;
-}
-
-/* Whether the glyph covers pixel (x, y) in a w x h icon. Both renderers use
-   this exact test so Linux and Windows shapes match pixel for pixel at the
-   same size; the glyph is laid out in a centered square of side min(w, h). */
-static bool tray_shape_pixel(int shape, int x, int y, int w, int h) {
-    int s = w < h ? w : h;
-    if (s < 4) s = 4;
-    int pad = s / 7;
-    if (pad < 2) pad = 2;
-    int glyph_h = s - 2 * pad;
-    if (glyph_h < 4) glyph_h = 4;
-    int gy0 = (h - glyph_h) / 2;
-    int gy1 = gy0 + glyph_h - 1;
-    int cx = w / 2;
-
-    if (shape == IT_SHAPE_PLAY) {
-        if (y < gy0 || y > gy1) return false;
-        int ed = y - gy0;
-        if (gy1 - y < ed) ed = gy1 - y;
-        int max_ed = (glyph_h - 1) / 2;
-        if (max_ed < 1) max_ed = 1;
-        int width_px = s * 64 / 100 + 1;
-        if (width_px < 3) width_px = 3;
-        if ((w - width_px) & 1) width_px -= 1;
-        int left = (w - width_px) / 2;
-        int span = (width_px - 1) * ed / max_ed;
-        return x >= left && x <= left + span;
-    }
-    if (shape == IT_SHAPE_STOP) {
-        int side = glyph_h;
-        if (side < 4) side = 4;
-        int x0 = (w - side) / 2;
-        int y0 = gy0;
-        return x >= x0 && x < x0 + side && y >= y0 && y < y0 + side;
-    }
-    if (shape == IT_SHAPE_BARS) {
-        int bar_w = s * 23 / 100;
-        if (bar_w < 2) bar_w = 2;
-        int gap = bar_w;
-        if ((w - (2 * bar_w + gap)) & 1) {
-            if (gap > 2) gap -= 1;
-            else gap += 1;
-        }
-        int total = bar_w * 2 + gap;
-        int x0 = (w - total) / 2;
-        if (y < gy0 || y > gy1) return false;
-        if (x >= x0 && x < x0 + bar_w) return true;
-        if (x >= x0 + bar_w + gap && x < x0 + 2 * bar_w + gap) return true;
-        return false;
-    }
-    if (shape == IT_SHAPE_DIAMOND) {
-        if (y < gy0 || y > gy1) return false;
-        int ed = y - gy0;
-        if (gy1 - y < ed) ed = gy1 - y;
-        int adx = x > cx ? x - cx : cx - x;
-        return adx <= ed;
-    }
-    /* idle dash */
-    int dw = s * 52 / 100;
-    if (dw < 3) dw = 3;
-    int dh = (s * 18 + 50) / 100;
-    if (dh < 2) dh = 2;
-    int x0 = (w - dw) / 2;
-    int y0 = (h - dh) / 2;
-    return x >= x0 && x < x0 + dw && y >= y0 && y < y0 + dh;
+static bool headless_print(const char *text) {
+    if (!g_headless) return false;
+    printf("%s\n", text);
+    fflush(stdout);
+    return true;
 }
 
 /* --- data file helpers ------------------------------------------------- */
-
-static void make_one_dir(const char *p) {
-    if (!p || !*p) return;
-#ifdef _WIN32
-    wchar_t w[4096];
-    if (MultiByteToWideChar(CP_UTF8, 0, p, -1, w, 4096) > 0) {
-        CreateDirectoryW(w, NULL);
-    }
-#else
-    (void)mkdir(p, 0700);
-#endif
-}
-
-bool it_platform_ensure_parent_dir(it_bytes path) {
-    char buf[4096];
-    if (path.len <= 0 || path.len >= (int)sizeof(buf)) return false;
-    memcpy(buf, path.data, (size_t)path.len);
-    buf[path.len] = 0;
-    int last = -1;
-    for (int i = 0; i < (int)path.len; i++) {
-        if (buf[i] == '/' || buf[i] == '\\') last = i;
-    }
-    if (last <= 0) return true;
-    buf[last] = 0;
-    for (int i = 1; buf[i]; i++) {
-        if (buf[i] == '/' || buf[i] == '\\') {
-            char saved = buf[i];
-            buf[i] = 0;
-            make_one_dir(buf);
-            buf[i] = saved;
-        }
-    }
-    make_one_dir(buf);
-    return true;
-}
 
 #ifdef _WIN32
 /* Append one JSON line from native code (system shutdown/logoff/signal). */
@@ -273,13 +159,9 @@ static void append_native_event(const char *event, const char *source) {
                      (long long)time(NULL), event, source);
     if (n <= 0) return;
     if (n >= (int)sizeof(line)) n = (int)sizeof(line) - 1;
-#ifdef _WIN32
     wchar_t wpath[4096];
     if (MultiByteToWideChar(CP_UTF8, 0, g_data_path, -1, wpath, 4096) <= 0) return;
     FILE *f = _wfopen(wpath, L"ab");
-#else
-    FILE *f = fopen(g_data_path, "ab");
-#endif
     if (!f) return;
     (void)fwrite(line, 1, (size_t)n, f);
     fflush(f);
@@ -370,33 +252,6 @@ int64_t it_platform_local_day_start(int64_t ts) {
     return (int64_t)t;
 }
 
-bool it_platform_default_data_path(gs_rref out) {
-    char buf[4096];
-#ifdef _WIN32
-    const char *local = getenv("LOCALAPPDATA");
-    const char *profile = getenv("USERPROFILE");
-    if (local && *local) {
-        snprintf(buf, sizeof(buf), "%s\\tangent\\events.jsonl", local);
-    } else if (profile && *profile) {
-        snprintf(buf, sizeof(buf), "%s\\AppData\\Local\\tangent\\events.jsonl", profile);
-    } else {
-        return false;
-    }
-#else
-    const char *xdg = getenv("XDG_DATA_HOME");
-    const char *home = getenv("HOME");
-    if (xdg && *xdg) {
-        snprintf(buf, sizeof(buf), "%s/tangent/events.jsonl", xdg);
-    } else if (home && *home) {
-        snprintf(buf, sizeof(buf), "%s/.local/share/tangent/events.jsonl", home);
-    } else {
-        return false;
-    }
-#endif
-    gs_bld_append(out, buf, (int64_t)strlen(buf));
-    return true;
-}
-
 int64_t it_platform_process_id(void) {
 #ifdef _WIN32
     return (int64_t)_getpid();
@@ -466,6 +321,15 @@ static const char *x11_state_color(int state) {
     return IT_COLOR_WORKING_HEX;
 }
 
+static void x11_handle_hotkey(KeyCode code) {
+    for (int k = 0; k < 4; k++) {
+        if (code == g_keycodes[k]) {
+            push_event(HOTKEY_EVENTS[k]);
+            return;
+        }
+    }
+}
+
 static void x11_draw_tray(void) {
     if (!g_dpy || !g_tray_window || !g_tray_gc) return;
     int screen = DefaultScreen(g_dpy);
@@ -475,25 +339,25 @@ static void x11_draw_tray(void) {
     int h = wa.height;
     if (w < 4) w = 22;
     if (h < 4) h = 22;
-    int state = tray_display_state();
-    unsigned long bg = x11_alloc_color(g_dpy, x11_state_color(state), WhitePixel(g_dpy, screen));
+    unsigned long bg = x11_alloc_color(g_dpy, x11_state_color(g_tray_state), WhitePixel(g_dpy, screen));
     unsigned long fg = x11_alloc_color(g_dpy, "#ffffff", WhitePixel(g_dpy, screen));
     XSetForeground(g_dpy, g_tray_gc, bg);
     XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, (unsigned)w, (unsigned)h);
-    XSetForeground(g_dpy, g_tray_gc, fg);
 
-    int shape = tray_shape_for_state(state);
-    for (int yy = 0; yy < h; yy++) {
-        int run_start = -1;
-        for (int xx = 0; xx <= w; xx++) {
-            bool on = xx < w && tray_shape_pixel(shape, xx, yy, w, h);
-            if (on && run_start < 0) {
-                run_start = xx;
-            } else if (!on && run_start >= 0) {
-                XFillRectangle(g_dpy, g_tray_window, g_tray_gc,
-                                (unsigned)run_start, (unsigned)yy,
-                                (unsigned)(xx - run_start), 1);
-                run_start = -1;
+    if (g_tray_mask_w == w && g_tray_mask_h == h) {
+        XSetForeground(g_dpy, g_tray_gc, fg);
+        for (int yy = 0; yy < h; yy++) {
+            int run_start = -1;
+            for (int xx = 0; xx <= w; xx++) {
+                bool on = xx < w && g_tray_mask[yy * g_tray_mask_w + xx] != 0;
+                if (on && run_start < 0) {
+                    run_start = xx;
+                } else if (!on && run_start >= 0) {
+                    XFillRectangle(g_dpy, g_tray_window, g_tray_gc,
+                                    (unsigned)run_start, (unsigned)yy,
+                                    (unsigned)(xx - run_start), 1);
+                    run_start = -1;
+                }
             }
         }
     }
@@ -695,16 +559,8 @@ static void spawn_program(const char *prog, char *const argv[]) {
 
 int32_t it_platform_show_status(it_bytes text) {
     char buf[4096];
-    int64_t n = text.len;
-    if (n < 0) n = 0;
-    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
-    if (n > 0) memcpy(buf, text.data, (size_t)n);
-    buf[n] = 0;
-    if (g_headless) {
-        printf("%s\n", buf);
-        fflush(stdout);
-        return 0;
-    }
+    copy_text(text, buf, sizeof(buf));
+    if (headless_print(buf)) return 0;
     if (have_program("zenity")) {
         char *argv[] = {"zenity", "--info", "--title", "Tangent", "--width", "540",
                          "--text", buf, NULL};
@@ -723,11 +579,7 @@ int32_t it_platform_show_status(it_bytes text) {
 int32_t it_platform_set_tooltip(it_bytes text) {
     if (g_headless || !g_dpy || !g_tray_window) return 0;
     char buf[256];
-    int64_t n = text.len;
-    if (n < 0) n = 0;
-    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
-    if (n > 0) memcpy(buf, text.data, (size_t)n);
-    buf[n] = 0;
+    copy_text(text, buf, sizeof(buf));
     XStoreName(g_dpy, g_tray_window, buf);
     XFlush(g_dpy);
     return 1;
@@ -735,16 +587,8 @@ int32_t it_platform_set_tooltip(it_bytes text) {
 
 int32_t it_platform_open_file(it_bytes path) {
     char buf[4096];
-    int64_t n = path.len;
-    if (n < 0) n = 0;
-    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
-    if (n > 0) memcpy(buf, path.data, (size_t)n);
-    buf[n] = 0;
-    if (g_headless) {
-        printf("%s\n", buf);
-        fflush(stdout);
-        return 0;
-    }
+    copy_text(path, buf, sizeof(buf));
+    if (headless_print(buf)) return 0;
     if (!have_program("xdg-open")) {
         fprintf(stderr, "tangent: xdg-open not found; open %s\n", buf);
         return 0;
@@ -780,6 +624,16 @@ static void x11_draw_menu(Display *dpy, Window menu, GC gc, int w, int h, int ho
     XDrawLine(dpy, menu, gc, 4, X11_MENU_PAD + 2 * X11_MENU_ITEM_H,
                w - 4, X11_MENU_PAD + 2 * X11_MENU_ITEM_H);
     XFlush(dpy);
+}
+
+static int x11_menu_hit(int root_x, int root_y, int mx, int my, int menu_w) {
+    int ix = root_x - mx;
+    int iy = root_y - my;
+    if (ix >= 0 && ix < menu_w && iy >= X11_MENU_PAD &&
+        iy < X11_MENU_PAD + 3 * X11_MENU_ITEM_H) {
+        return (iy - X11_MENU_PAD) / X11_MENU_ITEM_H;
+    }
+    return -1;
 }
 
 /* Pop up the tray context menu and return an event code, or 0 if dismissed. */
@@ -836,13 +690,7 @@ static int x11_run_menu(Display *dpy) {
         if (ev.type == Expose && ev.xexpose.window == menu) {
             x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px);
         } else if (ev.type == MotionNotify) {
-            int ix = ev.xmotion.x_root - mx;
-            int iy = ev.xmotion.y_root - my;
-            int idx = -1;
-            if (ix >= 0 && ix < menu_w && iy >= X11_MENU_PAD &&
-                iy < X11_MENU_PAD + 3 * X11_MENU_ITEM_H) {
-                idx = (iy - X11_MENU_PAD) / X11_MENU_ITEM_H;
-            }
+            int idx = x11_menu_hit(ev.xmotion.x_root, ev.xmotion.y_root, mx, my, menu_w);
             if (idx != hover) {
                 hover = idx;
                 x11_draw_menu(dpy, menu, gc, menu_w, menu_h, hover, font, hover_px);
@@ -854,25 +702,14 @@ static int x11_run_menu(Display *dpy) {
             }
         } else if (ev.type == ButtonPress) {
             if (ev.xbutton.button == Button1) {
-                int ix = ev.xbutton.x_root - mx;
-                int iy = ev.xbutton.y_root - my;
-                if (ix >= 0 && ix < menu_w && iy >= X11_MENU_PAD &&
-                    iy < X11_MENU_PAD + 3 * X11_MENU_ITEM_H) {
-                    int idx = (iy - X11_MENU_PAD) / X11_MENU_ITEM_H;
-                    if (idx == 0) result = IT_EV_TRAY;
-                    else if (idx == 1) result = IT_EV_SHOW_HTML;
-                    else if (idx == 2) result = IT_EV_QUIT;
-                }
+                int idx = x11_menu_hit(ev.xbutton.x_root, ev.xbutton.y_root, mx, my, menu_w);
+                if (idx == 0) result = IT_EV_TRAY;
+                else if (idx == 1) result = IT_EV_SHOW_HTML;
+                else if (idx == 2) result = IT_EV_QUIT;
             }
             done = true;
         } else if (ev.type == KeyPress) {
-            for (int k = 0; k < 4; k++) {
-                if (ev.xkey.keycode == g_keycodes[k]) {
-                    static const int map[4] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
-                                                IT_EV_PAUSE, IT_EV_RESUME};
-                    push_event(map[k]);
-                }
-            }
+            x11_handle_hotkey(ev.xkey.keycode);
         }
     }
     XUngrabPointer(dpy, CurrentTime);
@@ -883,23 +720,20 @@ static int x11_run_menu(Display *dpy) {
     return result;
 }
 
+static bool x11_tray_size_matches(void) {
+    XWindowAttributes wa;
+    if (!g_dpy || !g_tray_window) return false;
+    if (!XGetWindowAttributes(g_dpy, g_tray_window, &wa)) return false;
+    return wa.width == g_tray_mask_w && wa.height == g_tray_mask_h;
+}
+
 static int x11_poll_events(void) {
     if (!g_dpy) return pop_event();
-    if (g_flash_until_ms > 0 && !tray_flash_active()) {
-        g_flash_until_ms = 0;
-        x11_draw_tray();
-    }
     while (XPending(g_dpy) > 0) {
         XEvent ev;
         XNextEvent(g_dpy, &ev);
         if (ev.type == KeyPress) {
-            for (int k = 0; k < 4; k++) {
-                if (ev.xkey.keycode == g_keycodes[k]) {
-                    static const int map[4] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
-                                                IT_EV_PAUSE, IT_EV_RESUME};
-                    push_event(map[k]);
-                }
-            }
+            x11_handle_hotkey(ev.xkey.keycode);
         } else if (ev.type == ButtonPress && ev.xbutton.window == g_tray_window) {
             if (ev.xbutton.button == Button1) {
                 push_event(IT_EV_TRAY);
@@ -908,7 +742,11 @@ static int x11_poll_events(void) {
                 if (sel != 0) push_event(sel);
             }
         } else if (ev.type == Expose && ev.xexpose.window == g_tray_window) {
-            x11_draw_tray();
+            if (x11_tray_size_matches()) {
+                x11_draw_tray();
+            } else {
+                push_event(IT_EV_TRAY_RESIZE);
+            }
         } else if (ev.type == ReparentNotify && ev.xreparent.window == g_tray_window) {
             bool was_docked = g_tray_docked;
             if (ev.xreparent.parent == RootWindow(g_dpy, DefaultScreen(g_dpy))) {
@@ -919,7 +757,11 @@ static int x11_poll_events(void) {
                     XMapWindow(g_dpy, g_tray_window);
                     g_tray_mapped = true;
                 }
-                x11_draw_tray();
+                if (x11_tray_size_matches()) {
+                    x11_draw_tray();
+                } else {
+                    push_event(IT_EV_TRAY_RESIZE);
+                }
             }
             if (g_tray_docked && !was_docked) {
                 fprintf(stderr, "tangent: tray icon docked\n");
@@ -1005,8 +847,15 @@ static HWND g_hwnd = NULL;
 static HICON g_icon = NULL;
 static bool g_icon_owned = false;
 static UINT g_taskbar_created = 0;
+static bool g_hook_key_down[4];
+static HHOOK g_kb_hook = NULL;
+static unsigned int g_hook_key_mask = 0;
 static int g_caps = 0;
 static const UINT WM_IT_TRAY = WM_APP + 1;
+static const UINT WIN_HOTKEY_VKS[4] = {'Q', 'W', 'E', 'R'};
+static const char *const WIN_HOTKEY_NAMES[4] = {
+    "Super+Shift+Q", "Super+Shift+W", "Super+Shift+E", "Super+Shift+R"
+};
 
 static void win_add_tray(void) {
     if (!g_hwnd) return;
@@ -1060,13 +909,11 @@ static HICON win_make_state_icon(int state) {
         return NULL;
     }
     uint32_t *px = (uint32_t *)bits;
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) px[y * W + x] = bg;
-    }
-    int shape = tray_shape_for_state(state);
+    bool have_mask = (g_tray_mask_w == W && g_tray_mask_h == H);
     for (int y = 0; y < H; y++) {
         for (int x = 0; x < W; x++) {
-            if (tray_shape_pixel(shape, x, y, W, H)) px[y * W + x] = fg;
+            bool on = have_mask && g_tray_mask[y * g_tray_mask_w + x] != 0;
+            px[y * W + x] = on ? fg : bg;
         }
     }
 
@@ -1090,7 +937,7 @@ static HICON win_make_state_icon(int state) {
 
 static void win_update_tray_icon(void) {
     if (!g_hwnd) return;
-    HICON new_icon = win_make_state_icon(tray_display_state());
+    HICON new_icon = win_make_state_icon(g_tray_state);
     if (!new_icon) return;
     HICON old = g_icon;
     bool old_owned = g_icon_owned;
@@ -1200,6 +1047,36 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
     }
 }
 
+static LRESULT CALLBACK win_keyboard_hook(int code, WPARAM wParam, LPARAM lParam) {
+    if (code == HC_ACTION) {
+        const KBDLLHOOKSTRUCT *key = (const KBDLLHOOKSTRUCT *)lParam;
+        for (int i = 0; i < 4; i++) {
+            if ((g_hook_key_mask & (1u << i)) == 0 || key->vkCode != WIN_HOTKEY_VKS[i]) {
+                continue;
+            }
+            if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
+                g_hook_key_down[i] = false;
+                return 1;
+            }
+            if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
+                bool win = (GetAsyncKeyState(VK_LWIN) & 0x8000) ||
+                           (GetAsyncKeyState(VK_RWIN) & 0x8000);
+                bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+                bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+                bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+                if (win && shift && !ctrl && !alt) {
+                    if (!g_hook_key_down[i]) {
+                        g_hook_key_down[i] = true;
+                        push_event(HOTKEY_EVENTS[i]);
+                    }
+                    return 1;
+                }
+            }
+        }
+    }
+    return CallNextHookEx(g_kb_hook, code, wParam, lParam);
+}
+
 static int32_t win_init(bool headless) {
     (void)headless;
     g_caps = 0;
@@ -1224,13 +1101,28 @@ static int32_t win_init(bool headless) {
     win_add_tray();
     win_update_tray_icon();
 
-    if (RegisterHotKey(g_hwnd, 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'Q') &&
-        RegisterHotKey(g_hwnd, 2, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'W') &&
-        RegisterHotKey(g_hwnd, 3, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'E') &&
-        RegisterHotKey(g_hwnd, 4, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, 'R')) {
+    int registered = 0;
+    for (int i = 0; i < 4; i++) {
+        if (RegisterHotKey(g_hwnd, i + 1, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT,
+                            WIN_HOTKEY_VKS[i])) {
+            registered++;
+        } else {
+            DWORD err = GetLastError();
+            g_hook_key_mask |= (1u << i);
+            fprintf(stderr, "tangent: could not register %s (error %lu); using keyboard hook\n",
+                    WIN_HOTKEY_NAMES[i], (unsigned long)err);
+        }
+    }
+    if (g_hook_key_mask) {
+        g_kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, win_keyboard_hook,
+                                       GetModuleHandleW(NULL), 0);
+        if (!g_kb_hook) {
+            fprintf(stderr, "tangent: could not install keyboard hook (error %lu)\n",
+                    (unsigned long)GetLastError());
+        }
+    }
+    if (registered == 4 || (g_hook_key_mask && g_kb_hook)) {
         g_caps |= IT_CAP_HOTKEYS;
-    } else {
-        fprintf(stderr, "tangent: could not register one or more global hotkeys\n");
     }
     if (WTSRegisterSessionNotification(g_hwnd, NOTIFY_FOR_THIS_SESSION)) {
         g_caps |= IT_CAP_LOCK;
@@ -1240,10 +1132,6 @@ static int32_t win_init(bool headless) {
 }
 
 static int win_poll_events(void) {
-    if (g_flash_until_ms > 0 && !tray_flash_active()) {
-        g_flash_until_ms = 0;
-        win_update_tray_icon();
-    }
     if (g_hwnd) {
         MSG msg;
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
@@ -1256,16 +1144,8 @@ static int win_poll_events(void) {
 
 int32_t it_platform_show_status(it_bytes text) {
     char buf[4096];
-    int64_t n = text.len;
-    if (n < 0) n = 0;
-    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
-    if (n > 0) memcpy(buf, text.data, (size_t)n);
-    buf[n] = 0;
-    if (g_headless) {
-        printf("%s\n", buf);
-        fflush(stdout);
-        return 0;
-    }
+    copy_text(text, buf, sizeof(buf));
+    if (headless_print(buf)) return 0;
     int wlen = MultiByteToWideChar(CP_UTF8, 0, buf, -1, NULL, 0);
     if (wlen <= 0) return 0;
     wchar_t *w = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
@@ -1279,11 +1159,7 @@ int32_t it_platform_show_status(it_bytes text) {
 int32_t it_platform_set_tooltip(it_bytes text) {
     if (g_headless || !g_hwnd) return 0;
     char buf[128];
-    int64_t n = text.len;
-    if (n < 0) n = 0;
-    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
-    if (n > 0) memcpy(buf, text.data, (size_t)n);
-    buf[n] = 0;
+    copy_text(text, buf, sizeof(buf));
     NOTIFYICONDATAW nid;
     memset(&nid, 0, sizeof(nid));
     nid.cbSize = sizeof(nid);
@@ -1297,16 +1173,8 @@ int32_t it_platform_set_tooltip(it_bytes text) {
 
 int32_t it_platform_open_file(it_bytes path) {
     char buf[4096];
-    int64_t n = path.len;
-    if (n < 0) n = 0;
-    if (n >= (int64_t)sizeof(buf)) n = (int64_t)sizeof(buf) - 1;
-    if (n > 0) memcpy(buf, path.data, (size_t)n);
-    buf[n] = 0;
-    if (g_headless) {
-        printf("%s\n", buf);
-        fflush(stdout);
-        return 0;
-    }
+    copy_text(path, buf, sizeof(buf));
+    if (headless_print(buf)) return 0;
     wchar_t wpath[4096];
     if (MultiByteToWideChar(CP_UTF8, 0, buf, -1, wpath, 4096) <= 0) return 0;
     HINSTANCE r = ShellExecuteW(NULL, L"open", wpath, NULL, NULL, SW_SHOWNORMAL);
@@ -1314,6 +1182,11 @@ int32_t it_platform_open_file(it_bytes path) {
 }
 
 static void win_shutdown(void) {
+    if (g_kb_hook) {
+        UnhookWindowsHookEx(g_kb_hook);
+        g_kb_hook = NULL;
+    }
+    g_hook_key_mask = 0;
     if (g_hwnd) {
         NOTIFYICONDATAW nid;
         memset(&nid, 0, sizeof(nid));
@@ -1346,7 +1219,6 @@ int32_t it_platform_init(bool headless, it_bytes data_path) {
     g_headless = headless ? 1 : 0;
     g_termination_logged = 0;
     g_tray_state = IT_TRAY_WORKING;
-    g_flash_until_ms = 0;
     if (data_path.len > 0 && data_path.len < (int64_t)sizeof(g_data_path)) {
         memcpy(g_data_path, data_path.data, (size_t)data_path.len);
         g_data_path[data_path.len] = 0;
@@ -1395,40 +1267,43 @@ int32_t it_platform_poll(void) {
 #endif
 }
 
-int32_t it_platform_set_tray_state(int32_t state) {
+void it_platform_tray_size(int32_t *w, int32_t *h) {
+    int width = 22;
+    int height = 22;
+#ifdef _WIN32
+    width = 32;
+    height = 32;
+#else
+    if (g_dpy && g_tray_window) {
+        XWindowAttributes wa;
+        if (XGetWindowAttributes(g_dpy, g_tray_window, &wa) &&
+            wa.width >= 4 && wa.height >= 4) {
+            width = wa.width;
+            height = wa.height;
+        }
+    }
+#endif
+    if (w) *w = width;
+    if (h) *h = height;
+}
+
+int32_t it_platform_set_tray_mask(int32_t state, int32_t w, int32_t h, it_bytes mask) {
     if (state < IT_TRAY_WORKING || state > IT_TRAY_DISTRACTION) return 0;
+    if (w < 1 || h < 1 || w > IT_TRAY_MASK_MAX || h > IT_TRAY_MASK_MAX) return 0;
+    if (mask.len < (int64_t)w * (int64_t)h) return 0;
     g_tray_state = (int)state;
-    if (state == IT_TRAY_IDLE) g_flash_until_ms = 0;
+    g_tray_mask_w = (int)w;
+    g_tray_mask_h = (int)h;
+    memcpy(g_tray_mask, mask.data, (size_t)w * (size_t)h);
 #ifdef _WIN32
     win_update_tray_icon();
 #else
     x11_draw_tray();
 #endif
     return 1;
-}
-
-int32_t it_platform_flash_tray(void) {
-    g_flash_until_ms = monotonic_ms() + IT_FLASH_MS;
-#ifdef _WIN32
-    win_update_tray_icon();
-#else
-    x11_draw_tray();
-#endif
-    return 1;
-}
-
-int32_t it_platform_tray_state(void) {
-    return (int32_t)tray_display_state();
 }
 
 /* Test hook: queue an event as the native event source would. */
 void it_platform_inject_event(int32_t ev) {
     push_event((int)ev);
-}
-
-/* Test hook: the shared glyph mask used by both tray renderers. */
-bool it_platform_shape_pixel(int64_t state, int64_t x, int64_t y,
-                              int64_t w, int64_t h) {
-    return tray_shape_pixel(tray_shape_for_state((int)state),
-                             (int)x, (int)y, (int)w, (int)h);
 }
