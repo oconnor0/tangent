@@ -227,13 +227,14 @@ The generated HTML has:
   day (most productive/intentional to least), with five narrow value columns
   (Work / Pause / Int / Dist / Idle) per day. Idle is the gray segment at the
   end of each bar and is not part of tracked total or work share. Completed
-  tomatoes are overlaid as a centered red bar over the part of the day they
-  covered.
+  tomatoes are overlaid as a centered solid red bar; abandoned tomatoes are
+  overlaid as a centered hatched red bar.
 - Per-day detail, newest day first: a 24-hour timeline (with gray idle spans,
-  red centered tomato bars and purple distraction markers) and a table of each
-  work/interruption/pause span, idle span, tomato row, and distraction row
-  (duration `instant`) sorted into the timeline between the spans they
-  distract from.
+  solid red completed tomato bars, hatched abandoned tomato bars and purple
+  distraction markers) and a table of each work/interruption/pause span, idle
+  span, tomato row (`Tomato`, `Tomato (interrupted)`, `Tomato (abandoned)`),
+  and distraction row (duration `instant`) sorted into the timeline between the
+  spans they distract from.
 
 ## Headless testing
 

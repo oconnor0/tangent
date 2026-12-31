@@ -32,6 +32,7 @@ struct TomatoSpan {
     start:       i64,
     end:         i64,
     interrupted: bool,
+    abandoned:   bool,
     source:      model::Source,
 }
 
@@ -42,6 +43,7 @@ struct DetailRow {
     distraction:        bool,
     tomato:             bool,
     tomato_interrupted: bool,
+    tomato_abandoned:   bool,
     source:             model::Source,
 }
 
@@ -308,6 +310,13 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             Idle => {
                 close_at(ev.ts);
                 if tomato_active {
+                    tomatoes.push(TomatoSpan {
+                        start:       tomato_start_ts,
+                        end:         ev.ts,
+                        interrupted: false,
+                        abandoned:   true,
+                        source:      tomato_start_source,
+                    });
                     days[day_index].tomato_abandoned += 1;
                     tomato_active = false;
                     tomato_interrupted = false;
@@ -335,6 +344,7 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
                         start:       tomato_start_ts,
                         end:         ev.ts,
                         interrupted: tomato_interrupted,
+                        abandoned:   false,
                         source:      tomato_start_source,
                     });
                     tomato_active = false;
@@ -343,6 +353,13 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             },
             TomatoAbandon => {
                 if tomato_active {
+                    tomatoes.push(TomatoSpan {
+                        start:       tomato_start_ts,
+                        end:         ev.ts,
+                        interrupted: false,
+                        abandoned:   true,
+                        source:      tomato_start_source,
+                    });
                     days[day_index].tomato_abandoned += 1;
                     tomato_active = false;
                     tomato_interrupted = false;
@@ -351,6 +368,13 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             Shutdown => {
                 close_at(ev.ts);
                 if tomato_active {
+                    tomatoes.push(TomatoSpan {
+                        start:       tomato_start_ts,
+                        end:         ev.ts,
+                        interrupted: false,
+                        abandoned:   true,
+                        source:      tomato_start_source,
+                    });
                     days[day_index].tomato_abandoned += 1;
                     tomato_active = false;
                     tomato_interrupted = false;
@@ -362,6 +386,13 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             Logoff => {
                 close_at(ev.ts);
                 if tomato_active {
+                    tomatoes.push(TomatoSpan {
+                        start:       tomato_start_ts,
+                        end:         ev.ts,
+                        interrupted: false,
+                        abandoned:   true,
+                        source:      tomato_start_source,
+                    });
                     days[day_index].tomato_abandoned += 1;
                     tomato_active = false;
                     tomato_interrupted = false;
@@ -373,6 +404,13 @@ fn analyze(text: const u8[:], now: i64, extend_open: bool,
             Stop => {
                 close_at(ev.ts);
                 if tomato_active {
+                    tomatoes.push(TomatoSpan {
+                        start:       tomato_start_ts,
+                        end:         ev.ts,
+                        interrupted: false,
+                        abandoned:   true,
+                        source:      tomato_start_source,
+                    });
                     days[day_index].tomato_abandoned += 1;
                     tomato_active = false;
                     tomato_interrupted = false;
@@ -761,6 +799,7 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
     out.append("<svg viewBox='0 0 1200 ");
     format_int(out, height, 10, 0, ' ');
     out.append("' role='img' aria-label='Daily work and interruption time'>");
+    out.append("<defs><pattern id='tomatoHatchDaily' width='4' height='4' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><rect width='4' height='4' fill='#c62828'/><rect width='2' height='4' fill='#ffffff'/></pattern></defs>");
     out.append("<text x='880' y='12' text-anchor='end'>Work</text>");
     out.append("<text x='940' y='12' text-anchor='end'>Pause</text>");
     out.append("<text x='1000' y='12' text-anchor='end'>Int</text>");
@@ -839,13 +878,20 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
         }
         let d_start = d.day_start;
         let d_end = d_start + day_length(d_start);
-        var tomato_secs: i64 = 0;
+        var tomato_secs:           i64 = 0;
+        var tomato_abandoned_secs: i64 = 0;
         for tm in tomatoes {
             var a = tm.start;
             if a < d_start { a = d_start; }
             var b = tm.end;
             if b > d_end { b = d_end; }
-            if b > a { tomato_secs += b - a; }
+            if b > a {
+                if tm.abandoned {
+                    tomato_abandoned_secs += b - a;
+                } else {
+                    tomato_secs += b - a;
+                }
+            }
         }
         var tomato_px = if max_total > 0 { tomato_secs * chart_w / max_total } else { 0 };
         if tomato_secs > 0 && tomato_px < 1 { tomato_px = 1; }
@@ -858,6 +904,19 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
             format(out, tomato_px);
             out.append("' height='8' fill='#c62828'><title>Tomatoes ");
             format_duration(out, tomato_secs);
+            out.append("</title></rect>");
+        }
+        var abandoned_px = if max_total > 0 { tomato_abandoned_secs * chart_w / max_total } else { 0 };
+        if tomato_abandoned_secs > 0 && abandoned_px < 1 { abandoned_px = 1; }
+        if abandoned_px > 0 {
+            out.append("<rect x='");
+            format(out, chart_x + tomato_px);
+            out.append("' y='");
+            format(out, y + 6);
+            out.append("' width='");
+            format(out, abandoned_px);
+            out.append("' height='8' fill='url(#tomatoHatchDaily)'><title>Tomatoes abandoned ");
+            format_duration(out, tomato_abandoned_secs);
             out.append("</title></rect>");
         }
         out.append("<text x='880' y='");
@@ -896,6 +955,7 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
     let y = 8;
     let h = 22;
     out.append("<svg viewBox='0 0 840 48' role='img' aria-label='24 hour timeline'>");
+    out.append("<defs><pattern id='tomatoHatchTimeline' width='4' height='4' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><rect width='4' height='4' fill='#c62828'/><rect width='2' height='4' fill='#ffffff'/></pattern></defs>");
     out.append("<rect x='");
     format(out, x0);
     out.append("' y='");
@@ -958,8 +1018,15 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
         format(out, y + 7);
         out.append("' width='");
         format(out, tw);
-        out.append("' height='8' fill='#c62828'><title>");
-        if tm.interrupted { out.append("Tomato interrupted "); }
+        out.append("' height='8' fill='");
+        if tm.abandoned {
+            out.append("url(#tomatoHatchTimeline)");
+        } else {
+            out.append("#c62828");
+        }
+        out.append("'><title>");
+        if tm.abandoned { out.append("Tomato abandoned "); }
+        else if tm.interrupted { out.append("Tomato interrupted "); }
         else { out.append("Tomato "); }
         format_clock(out, a);
         out.append(" - ");
@@ -1021,6 +1088,7 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
             distraction:        false,
             tomato:             false,
             tomato_interrupted: false,
+            tomato_abandoned:   false,
             source:             seg.source,
         });
     }
@@ -1040,6 +1108,7 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
             distraction:        false,
             tomato:             true,
             tomato_interrupted: tm.interrupted,
+            tomato_abandoned:   tm.abandoned,
             source:             tm.source,
         });
     }
@@ -1052,6 +1121,7 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
             distraction:        true,
             tomato:             false,
             tomato_interrupted: false,
+            tomato_abandoned:   false,
             source:             m.source,
         });
     }
@@ -1096,6 +1166,7 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
             } else if row.tomato {
                 out.append("</td><td><span class='dot tomato'></span>Tomato");
                 if row.tomato_interrupted { out.append(" (interrupted)"); }
+                else if row.tomato_abandoned { out.append(" (abandoned)"); }
                 out.append("</td><td>");
                 html_escape(out, model::source_name(row.source));
                 out.append("</td><td class='num'>");

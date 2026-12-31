@@ -83,6 +83,14 @@ fn check_tomatoes() {
     has_text(html, "<span class='dot tomato'></span>Tomato</td>", "tomato row in detail table");
     has_text(html, "<span class='dot tomato'></span>Tomato (interrupted)</td>",
               "interrupted tomato row in detail table");
+    has_text(html, "<span class='dot tomato'></span>Tomato (abandoned)</td>",
+              "abandoned tomato row in detail table");
+    has_text(html, "<title>Tomatoes abandoned 2m 30s</title>",
+              "abandoned tomatoes overlaid on daily chart");
+    has_text(html, "fill='url(#tomatoHatchDaily)'",
+              "daily chart uses hatching for abandoned tomatoes");
+    has_text(html, "fill='url(#tomatoHatchTimeline)'",
+              "timeline uses hatching for abandoned tomatoes");
     let _ = delete_file(path);
     let _ = delete_file(html_path);
 }
