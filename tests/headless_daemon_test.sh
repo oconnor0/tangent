@@ -16,8 +16,14 @@ fail() {
 BIN="$TMP/tangent"
 sh build.sh "$BIN" >/dev/null
 COMMIT="$(git rev-parse --short=6 HEAD)"
+TAG="$(git tag --points-at HEAD | head -n 1 || true)"
+if [ -n "$TAG" ]; then
+    EXPECT="tangent $TAG ($COMMIT) - track interruptions at work"
+else
+    EXPECT="tangent $COMMIT - track interruptions at work"
+fi
 "$BIN" help >"$TMP/help.out" 2>&1
-grep -q "tangent $COMMIT - track interruptions at work" "$TMP/help.out" || fail "help does not show version $COMMIT"
+grep -Fq "$EXPECT" "$TMP/help.out" || fail "help does not show version $COMMIT"
 
 # 1. Headless run with a bounded loop: starts idle, stop closes the run,
 #    status is not running.
