@@ -11,6 +11,8 @@ Push-Location $root
 try {
     $tmp = Join-Path $env:RUNNER_TEMP "tangent-ci"
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    $log = Join-Path $tmp "windows-test.log"
+    Set-Content -Path $log -Value "windows test log"
 
     Get-ChildItem -Path . -Filter "*_test.goose" | Sort-Object Name | ForEach-Object {
         $name = $_.Name
@@ -19,6 +21,7 @@ try {
         $out = & goose build $_.FullName -o $exe 2>&1
         $rc = $LASTEXITCODE
         $out | Write-Host
+        $out | Out-File -FilePath $log -Append -Encoding utf8
         if ($rc -ne 0) {
             $joined = (($out | Out-String) -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A')
             Fail "goose build $name failed with exit code $rc: $joined"
@@ -26,6 +29,7 @@ try {
         $out = & $exe 2>&1
         $rc = $LASTEXITCODE
         $out | Write-Host
+        $out | Out-File -FilePath $log -Append -Encoding utf8
         if ($rc -ne 0) {
             $out | ForEach-Object { Write-Host "::error::$_" }
             Fail "$name failed with exit code $rc"
@@ -37,18 +41,21 @@ try {
     $out = & goose build tangent.goose -o $bin 2>&1
     $rc = $LASTEXITCODE
     $out | Write-Host
+    $out | Out-File -FilePath $log -Append -Encoding utf8
     if ($rc -ne 0) { Fail "goose build tangent.goose failed with exit code $rc" }
 
     $data = Join-Path $tmp "events.jsonl"
     $out = & $bin run --headless --ticks 3 --data $data 2>&1
     $rc = $LASTEXITCODE
     $out | Write-Host
+    $out | Out-File -FilePath $log -Append -Encoding utf8
     if ($rc -ne 0) { Fail "tangent.exe headless smoke failed with exit code $rc" }
     if (-not (Select-String -Path $data -Pattern '"event":"start"' -Quiet)) { Fail "start event missing" }
     if (-not (Select-String -Path $data -Pattern '"event":"stop"' -Quiet)) { Fail "stop event missing" }
     Write-Host "windows tests: ok"
 } catch {
     Write-Host "::error::$($_.Exception.Message)"
+    if ($log) { $_ | Out-File -FilePath $log -Append -Encoding utf8 }
     exit 1
 } finally {
     Pop-Location

@@ -66,3 +66,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./tests/windows_test.ps1
+
+      - name: Upload Windows test log
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-log
+          path: ${{ runner.temp }}/tangent-ci/windows-test.log
+          if-no-files-found: ignore
