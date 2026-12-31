@@ -219,7 +219,7 @@ fn shape_pixel(state: i32, x: i64, y: i64, w: i64, h: i64) -> bool {
         return adx <= ed;
     }
     if shape == SHAPE_EJECT_UP || shape == SHAPE_EJECT_DOWN {
-        var bar_h = glyph_h / 7;
+        var bar_h = s * 23 / 100;
         if bar_h < 2 { bar_h = 2; }
         var gap = glyph_h / 12;
         if gap < 1 { gap = 1; }
