@@ -349,6 +349,13 @@ rcedit-x64.exe tangent-windows-x64.exe --set-icon assets\tangent.ico
   No system-wide installer or admin-level service is created; the install
   state is checked once at startup and cached for the process lifetime.
 
+## Design notes
+
+- `docs/goose-vs-c.md` — what belongs in Goose vs C, and the available Goose/C
+  interoperability options.
+- `docs/wayland.md` — planned Wayland support (StatusNotifierItem, DBusMenu,
+  GlobalShortcuts) and Omarchy/Hyprland specifics.
+
 ## License
 
 Licensed under the Blue Oak Model License 1.0.0, see `COPYING`.
