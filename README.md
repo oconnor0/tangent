@@ -44,7 +44,7 @@ hooks.
   whose header shows the current state (`Working`, `Paused`, `Interrupted`,
   `Idle`, `Distracted`, `Tomato`) on the left and its elapsed duration on the
   right, then action items for Distraction, Interruption, Pause, Resume, Idle
-  and Start/Stop tomato (underlined accelerator letters, with the
+  and Start/Stop Tomato (underlined accelerator letters, with the
   `Super+Shift+...` hotkey right-aligned), then **Status**, **Show HTML**,
   **Install** or **Uninstall**, and **Exit**. Typing a menu accelerator while
   the menu is open activates that item; `Escape` dismisses the menu.

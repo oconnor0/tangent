@@ -712,7 +712,7 @@ static const char *x11_menu_label(int idx, const char *header) {
         return g_install_state ? "Uninstall (&I)" : "Install (&I)";
     }
     if (idx == X11_MENU_TOMATO) {
-        return g_tomato_active ? "Stop tomato (&T)" : "Start tomato (&T)";
+        return g_tomato_active ? "Stop Tomato (&T)" : "Start Tomato (&T)";
     }
     if (idx > 0 && idx < X11_MENU_COUNT) return X11_MENU_ITEMS[idx].label;
     return "";
@@ -1415,8 +1415,8 @@ static LRESULT CALLBACK win_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 AppendMenuW(menu, MF_STRING, WIN_MENU_IDLE,
                              L"Idle (&D)\tSuper+Shift+D");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_TOMATO,
-                             g_tomato_active ? L"Stop tomato (&T)\tSuper+Shift+T"
-                                              : L"Start tomato (&T)\tSuper+Shift+T");
+                             g_tomato_active ? L"Stop Tomato (&T)\tSuper+Shift+T"
+                                              : L"Start Tomato (&T)\tSuper+Shift+T");
                 AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
                 AppendMenuW(menu, MF_STRING, WIN_MENU_STATUS, L"&Status");
                 AppendMenuW(menu, MF_STRING, WIN_MENU_SHOW_HTML, L"Show &HTML");
