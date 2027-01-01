@@ -585,8 +585,11 @@ fn check_month_rollup() {
     let jan30: i64 = jan1 + 29 * 86400;
     let jan31: i64 = jan1 + 30 * 86400;
     let feb1:  i64 = jan1 + 31 * 86400;
-    let feb2:  i64 = feb1 + 86400;
-    let now:   i64 = feb2 + 12 * 3600; // 2026-02-02 12:00
+    let feb27: i64 = feb1 + 26 * 86400;
+    let feb28: i64 = feb1 + 27 * 86400;
+    let mar1:  i64 = feb1 + 28 * 86400;
+    let mar2:  i64 = mar1 + 86400;
+    let now:   i64 = mar2 + 12 * 3600; // 2026-03-02 12:00
     let base = testutil::temp_path("summary-rollup");
     let path = with_suffix(base, ".jsonl");
     let html_path = with_suffix(base, ".html");
@@ -597,13 +600,23 @@ fn check_month_rollup() {
     var t = model::new_tracker();
     var text: u8[>..] = [];
     add(text, t, model::Kind.Start, model::Source.Hotkey, jan30 + 32400);
+    add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, jan30 + 33000);
+    add(text, t, model::Kind.TomatoDone, model::Source.Timer, jan30 + 34500);
     add(text, t, model::Kind.Stop, model::Source.Cli, jan30 + 36000);
     add(text, t, model::Kind.Start, model::Source.Hotkey, jan31 + 32400);
     add(text, t, model::Kind.Stop, model::Source.Cli, jan31 + 39600);
-    add(text, t, model::Kind.Start, model::Source.Hotkey, feb1 + 32400);
-    add(text, t, model::Kind.Stop, model::Source.Cli, feb1 + 36000);
-    add(text, t, model::Kind.Start, model::Source.Hotkey, feb2 + 32400);
-    add(text, t, model::Kind.Stop, model::Source.Cli, feb2 + 36000);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, feb27 + 32400);
+    add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, feb27 + 33000);
+    add(text, t, model::Kind.TomatoDone, model::Source.Timer, feb27 + 34500);
+    add(text, t, model::Kind.Stop, model::Source.Cli, feb27 + 36000);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, feb28 + 32400);
+    add(text, t, model::Kind.Stop, model::Source.Cli, feb28 + 36000);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, mar1 + 32400);
+    add(text, t, model::Kind.TomatoStart, model::Source.Hotkey, mar1 + 33000);
+    add(text, t, model::Kind.TomatoDone, model::Source.Timer, mar1 + 34500);
+    add(text, t, model::Kind.Stop, model::Source.Cli, mar1 + 36000);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, mar2 + 32400);
+    add(text, t, model::Kind.Stop, model::Source.Cli, mar2 + 36000);
     testutil::check(model::append_log(path, text), "write month rollup log");
     testutil::check(summary::generate_file(path, html_path, "", now, false),
                     "generate month rollup HTML");
@@ -611,26 +624,45 @@ fn check_month_rollup() {
     let totals_at = find(html, "<h2>Daily Totals</h2>");
     let stats_at = find(html, "<h2>Daily Stats</h2>");
     let tomatoes_at = find(html, "<h2>Tomatoes</h2>");
+    let chart_at = find(html, "<h2>Work vs Interruption Time</h2>");
     let totals = html[totals_at..stats_at];
     let stats = html[stats_at..tomatoes_at];
-    has_text(totals, "<tr><td>Previous months</td><td class='num'>3h 00m</td><td class='num'>0m</td><td class='num'>0m</td><td class='num'>3h 00m</td><td class='num'>100%</td><td class='num'>0</td><td class='num'>45h 00m</td></tr>",
-              "previous months roll up in daily totals");
-    has_text(stats, "<tr><td>Previous months</td><td class='num'>2</td><td class='num'>2h 00m</td><td class='num'>1h 30m</td><td class='num'>0m</td><td class='num'>0m</td><td class='num'>14h 00m</td><td class='num'>0</td></tr>",
-              "previous months roll up in daily stats");
-    testutil::check(find(totals, "2026-01-30") < 0 && find(totals, "2026-01-31") < 0,
+    let tomatoes = html[tomatoes_at..chart_at];
+    has_text(totals, "<tr><td>2026-01</td><td class='num'>3h 00m</td><td class='num'>0m</td><td class='num'>0m</td><td class='num'>3h 00m</td><td class='num'>100%</td><td class='num'>0</td><td class='num'>45h 00m</td></tr>",
+              "January rolls up to one daily totals row");
+    has_text(totals, "<tr><td>2026-02</td><td class='num'>2h 00m</td><td class='num'>0m</td><td class='num'>0m</td><td class='num'>2h 00m</td><td class='num'>100%</td><td class='num'>0</td><td class='num'>670h 00m</td></tr>",
+              "February rolls up to one daily totals row");
+    has_text(stats, "<tr><td>2026-01</td><td class='num'>2</td><td class='num'>2h 00m</td><td class='num'>1h 30m</td><td class='num'>0m</td><td class='num'>0m</td><td class='num'>14h 00m</td><td class='num'>1</td></tr>",
+              "January rolls up to one daily stats row");
+    has_text(stats, "<tr><td>2026-02</td><td class='num'>2</td><td class='num'>1h 00m</td><td class='num'>1h 00m</td><td class='num'>0m</td><td class='num'>0m</td><td class='num'>24h 00m</td><td class='num'>1</td></tr>",
+              "February rolls up to one daily stats row");
+    has_text(tomatoes, "<tr><td>2026-01</td><td class='num'>1</td><td class='num'>1</td><td class='num'>1</td><td class='num'>0</td><td class='num'>0</td></tr>",
+              "January rolls up to one tomatoes row");
+    has_text(tomatoes, "<tr><td>2026-02</td><td class='num'>1</td><td class='num'>1</td><td class='num'>1</td><td class='num'>0</td><td class='num'>0</td></tr>",
+              "February rolls up to one tomatoes row");
+    has_text(totals, "2026-03-01", "current month day stays individual in daily totals");
+    has_text(stats, "2026-03-02", "current month day stays individual in daily stats");
+    testutil::check(find(totals, "2026-03-01") < find(totals, "<td>2026-02</td>") &&
+                    find(totals, "<td>2026-02</td>") < find(totals, "<td>2026-01</td>"),
+                    "daily totals list current month, then February, then January");
+    testutil::check(find(stats, "<td>2026-02</td>") < find(stats, "<td>2026-01</td>"),
+                    "daily stats list February before January");
+    testutil::check(find(tomatoes, "<td>2026-02</td>") < find(tomatoes, "<td>2026-01</td>"),
+                    "tomatoes list February before January");
+    testutil::check(find(totals, "<td>2026-01-30</td>") < 0 && find(totals, "<td>2026-01-31</td>") < 0,
                     "previous month days are not individual in daily totals");
-    testutil::check(find(stats, "2026-01-30") < 0 && find(stats, "2026-01-31") < 0,
+    testutil::check(find(stats, "<td>2026-02-27</td>") < 0,
                     "previous month days are not individual in daily stats");
-    has_text(totals, "2026-02-01", "current month day stays individual in daily totals");
-    has_text(stats, "2026-02-02", "current month day stays individual in daily stats");
-    testutil::check(summary::generate_file(path, filtered_path, "2026-01-31", now, false),
+    testutil::check(find(tomatoes, "<td>2026-01-30</td>") < 0,
+                    "previous month days are not individual in tomatoes");
+    testutil::check(summary::generate_file(path, filtered_path, "2026-01-30", now, false),
                     "generate filtered past month HTML");
     let filtered = read_all(filtered_path);
     let ftotals_at = find(filtered, "<h2>Daily Totals</h2>");
     let fstats_at = find(filtered, "<h2>Daily Stats</h2>");
     let ftotals = filtered[ftotals_at..fstats_at];
-    has_text(ftotals, "<td>2026-01-31</td>", "date filter shows the selected past day individually");
-    testutil::check(find(ftotals, "Previous months") < 0,
+    has_text(ftotals, "<td>2026-01-30</td>", "date filter shows the selected past day individually");
+    testutil::check(find(ftotals, "<td>2026-01</td>") < 0,
                     "date filter does not roll up the selected day");
     let _ = delete_file(path);
     let _ = delete_file(html_path);

@@ -789,9 +789,9 @@ fn write_css(out: u8[>..]&) {
 
 // --- HTML rendering -----------------------------------------------------
 
-fn previous_months_summary(days: DaySummary[>..]&, current_month: const u8[:]) -> DaySummary, bool {
-    var rolled = DaySummary {
-        day_start:            0,
+fn blank_day(day_start: i64) -> DaySummary {
+    return DaySummary {
+        day_start:            day_start,
         work:                 0,
         interruption:         0,
         pause:                0,
@@ -813,33 +813,35 @@ fn previous_months_summary(days: DaySummary[>..]&, current_month: const u8[:]) -
         pause_events:         0,
         events:               0,
     };
-    var found = false;
-    for d in days {
-        let month = month_of(d.day_start);
-        if compare(month, current_month) >= 0 { continue; }
-        found = true;
-        rolled.work += d.work;
-        rolled.interruption += d.interruption;
-        rolled.pause += d.pause;
-        rolled.idle += d.idle;
-        rolled.distractions += d.distractions;
-        rolled.work_stretches += d.work_stretches;
-        rolled.tomato_started += d.tomato_started;
-        rolled.tomato_completed += d.tomato_completed;
-        rolled.tomato_uninterrupted += d.tomato_uninterrupted;
-        rolled.tomato_interrupted += d.tomato_interrupted;
-        rolled.tomato_abandoned += d.tomato_abandoned;
-        rolled.interruption_events += d.interruption_events;
-        rolled.pause_events += d.pause_events;
-        rolled.events += d.events;
-        if d.longest_work > rolled.longest_work { rolled.longest_work = d.longest_work; }
-        if d.longest_interruption > rolled.longest_interruption {
-            rolled.longest_interruption = d.longest_interruption;
-        }
-        if d.longest_pause > rolled.longest_pause { rolled.longest_pause = d.longest_pause; }
-        if d.longest_idle > rolled.longest_idle { rolled.longest_idle = d.longest_idle; }
+}
+
+fn add_day_into(into: DaySummary, d: DaySummary) -> DaySummary {
+    var out = into;
+    out.work += d.work;
+    out.interruption += d.interruption;
+    out.pause += d.pause;
+    out.idle += d.idle;
+    out.distractions += d.distractions;
+    out.work_stretches += d.work_stretches;
+    out.tomato_started += d.tomato_started;
+    out.tomato_completed += d.tomato_completed;
+    out.tomato_uninterrupted += d.tomato_uninterrupted;
+    out.tomato_interrupted += d.tomato_interrupted;
+    out.tomato_abandoned += d.tomato_abandoned;
+    out.interruption_events += d.interruption_events;
+    out.pause_events += d.pause_events;
+    out.events += d.events;
+    if d.longest_work > out.longest_work { out.longest_work = d.longest_work; }
+    if d.longest_interruption > out.longest_interruption {
+        out.longest_interruption = d.longest_interruption;
     }
-    return rolled, found;
+    if d.longest_pause > out.longest_pause { out.longest_pause = d.longest_pause; }
+    if d.longest_idle > out.longest_idle { out.longest_idle = d.longest_idle; }
+    if d.work_window_start > 0 && (out.work_window_start == 0 || d.work_window_start < out.work_window_start) {
+        out.work_window_start = d.work_window_start;
+    }
+    if d.work_window_end > out.work_window_end { out.work_window_end = d.work_window_end; }
+    return out;
 }
 
 fn render_totals_row(out: u8[>..]&, label: const u8[:], d: DaySummary) {
@@ -864,14 +866,16 @@ fn render_totals_row(out: u8[>..]&, label: const u8[:], d: DaySummary) {
     out.append("</td></tr>");
 }
 
-fn render_table(out: u8[>..]&, days: DaySummary[>..]&, current_month: const u8[:],
-                 prev: DaySummary, has_prev: bool) {
+fn render_table(out: u8[>..]&, days: DaySummary[>..]&, current_month: const u8[:]) {
     out.append("<table><thead><tr><th>Date</th><th class='num'>Work</th><th class='num'>Pauses</th><th class='num'>Interruptions</th><th class='num'>Tracked total</th><th class='num'>Work share</th><th class='num'>Distractions</th><th class='num'>Idle</th></tr></thead><tbody>");
-    var total_work:  i64 = 0;
-    var total_int:   i64 = 0;
-    var total_pause: i64 = 0;
-    var total_dist:  i64 = 0;
-    var total_idle:  i64 = 0;
+    var total_work:  i64     = 0;
+    var total_int:   i64     = 0;
+    var total_pause: i64     = 0;
+    var total_dist:  i64     = 0;
+    var total_idle:  i64     = 0;
+    var group_month: u8[>..] = [];
+    var group = blank_day(0);
+    var in_group = false;
     for d in days {
         let total = d.work + d.interruption + d.pause;
         total_work += d.work;
@@ -880,13 +884,23 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&, current_month: const u8[:
         total_dist += d.distractions;
         total_idle += d.idle;
         let month = month_of(d.day_start);
-        if compare(month, current_month) < 0 { continue; }
+        if compare(month, current_month) < 0 {
+            if !in_group || compare(month, group_month) != 0 {
+                if in_group { render_totals_row(out, group_month, group); }
+                group = blank_day(0);
+                group_month.clear();
+                group_month.append(month);
+                in_group = true;
+            }
+            group = add_day_into(group, d);
+            continue;
+        }
         var label: u8[>..] = [];
         format_date(label, d.day_start);
         render_totals_row(out, label, d);
     }
-    if has_prev {
-        render_totals_row(out, "Previous months", prev);
+    if in_group {
+        render_totals_row(out, group_month, group);
     }
     let grand = total_work + total_int + total_pause;
     out.append("</tbody><tfoot><tr><td>Total</td><td class='num'>");
@@ -928,16 +942,18 @@ fn render_stats_row(out: u8[>..]&, label: const u8[:], d: DaySummary) {
     out.append("</td></tr>");
 }
 
-fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&, current_month: const u8[:],
-                       prev: DaySummary, has_prev: bool) {
+fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&, current_month: const u8[:]) {
     out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest pause</th><th class='num'>Longest interruption</th><th class='num'>Longest idle</th><th class='num'>Tomatoes</th></tr></thead><tbody>");
-    var total_stretches: i64 = 0;
-    var total_work:      i64 = 0;
-    var max_work:        i64 = 0;
-    var max_int:         i64 = 0;
-    var max_pause:       i64 = 0;
-    var max_idle:        i64 = 0;
-    var total_tomatoes:  i64 = 0;
+    var total_stretches: i64     = 0;
+    var total_work:      i64     = 0;
+    var max_work:        i64     = 0;
+    var max_int:         i64     = 0;
+    var max_pause:       i64     = 0;
+    var max_idle:        i64     = 0;
+    var total_tomatoes:  i64     = 0;
+    var group_month:     u8[>..] = [];
+    var group = blank_day(0);
+    var in_group = false;
     for d in days {
         total_stretches += d.work_stretches;
         total_work += d.work;
@@ -947,13 +963,23 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&, current_month: cons
         if d.longest_idle > max_idle { max_idle = d.longest_idle; }
         total_tomatoes += d.tomato_completed;
         let month = month_of(d.day_start);
-        if compare(month, current_month) < 0 { continue; }
+        if compare(month, current_month) < 0 {
+            if !in_group || compare(month, group_month) != 0 {
+                if in_group { render_stats_row(out, group_month, group); }
+                group = blank_day(0);
+                group_month.clear();
+                group_month.append(month);
+                in_group = true;
+            }
+            group = add_day_into(group, d);
+            continue;
+        }
         var label: u8[>..] = [];
         format_date(label, d.day_start);
         render_stats_row(out, label, d);
     }
-    if has_prev {
-        render_stats_row(out, "Previous months", prev);
+    if in_group {
+        render_stats_row(out, group_month, group);
     }
     out.append("</tbody><tfoot><tr><td>Overall</td><td class='num'>");
     format_int(out, total_stretches, 10, 0, ' ');
@@ -973,32 +999,56 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&, current_month: cons
     out.append("</td></tr></tfoot></table>");
 }
 
-fn render_tomatoes_table(out: u8[>..]&, days: DaySummary[>..]&) {
+fn render_tomatoes_row(out: u8[>..]&, label: const u8[:], d: DaySummary) {
+    out.append("<tr><td>");
+    html_escape(out, label);
+    out.append("</td><td class='num'>");
+    format_int(out, d.tomato_started, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_int(out, d.tomato_completed, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_int(out, d.tomato_uninterrupted, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_int(out, d.tomato_interrupted, 10, 0, ' ');
+    out.append("</td><td class='num'>");
+    format_int(out, d.tomato_abandoned, 10, 0, ' ');
+    out.append("</td></tr>");
+}
+
+fn render_tomatoes_table(out: u8[>..]&, days: DaySummary[>..]&, current_month: const u8[:]) {
     out.append("<table><thead><tr><th>Date</th><th class='num'>Started</th><th class='num'>Completed</th><th class='num'>Uninterrupted</th><th class='num'>Interrupted</th><th class='num'>Abandoned</th></tr></thead><tbody>");
-    var total_started:       i64 = 0;
-    var total_completed:     i64 = 0;
-    var total_uninterrupted: i64 = 0;
-    var total_interrupted:   i64 = 0;
-    var total_abandoned:     i64 = 0;
+    var total_started:       i64     = 0;
+    var total_completed:     i64     = 0;
+    var total_uninterrupted: i64     = 0;
+    var total_interrupted:   i64     = 0;
+    var total_abandoned:     i64     = 0;
+    var group_month:         u8[>..] = [];
+    var group = blank_day(0);
+    var in_group = false;
     for d in days {
         total_started += d.tomato_started;
         total_completed += d.tomato_completed;
         total_uninterrupted += d.tomato_uninterrupted;
         total_interrupted += d.tomato_interrupted;
         total_abandoned += d.tomato_abandoned;
-        out.append("<tr><td>");
-        format_date(out, d.day_start);
-        out.append("</td><td class='num'>");
-        format_int(out, d.tomato_started, 10, 0, ' ');
-        out.append("</td><td class='num'>");
-        format_int(out, d.tomato_completed, 10, 0, ' ');
-        out.append("</td><td class='num'>");
-        format_int(out, d.tomato_uninterrupted, 10, 0, ' ');
-        out.append("</td><td class='num'>");
-        format_int(out, d.tomato_interrupted, 10, 0, ' ');
-        out.append("</td><td class='num'>");
-        format_int(out, d.tomato_abandoned, 10, 0, ' ');
-        out.append("</td></tr>");
+        let month = month_of(d.day_start);
+        if compare(month, current_month) < 0 {
+            if !in_group || compare(month, group_month) != 0 {
+                if in_group { render_tomatoes_row(out, group_month, group); }
+                group = blank_day(0);
+                group_month.clear();
+                group_month.append(month);
+                in_group = true;
+            }
+            group = add_day_into(group, d);
+            continue;
+        }
+        var label: u8[>..] = [];
+        format_date(label, d.day_start);
+        render_tomatoes_row(out, label, d);
+    }
+    if in_group {
+        render_tomatoes_row(out, group_month, group);
     }
     out.append("</tbody><tfoot><tr><td>Overall</td><td class='num'>");
     format_int(out, total_started, 10, 0, ' ');
@@ -1488,16 +1538,15 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
     out.append("<section class='card'><h2>Daily Totals</h2>");
     var rollup_month = month_of(generated_at);
     if date_filter.len > 0 { rollup_month.clear(); }
-    let prev, has_prev = previous_months_summary(days, rollup_month);
-    render_table(out, days, rollup_month, prev, has_prev);
+    render_table(out, days, rollup_month);
     out.append("</section>\n");
 
     out.append("<section class='card'><h2>Daily Stats</h2>");
-    render_stats_table(out, days, rollup_month, prev, has_prev);
+    render_stats_table(out, days, rollup_month);
     out.append("</section>\n");
 
     out.append("<section class='card'><h2>Tomatoes</h2>");
-    render_tomatoes_table(out, days);
+    render_tomatoes_table(out, days, rollup_month);
     out.append("</section>\n");
 
     out.append("<section class='card'><h2>Work vs Interruption Time</h2>");

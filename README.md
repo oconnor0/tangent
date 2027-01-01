@@ -232,10 +232,10 @@ descending date):
   completed tomatoes.
 - Durations in the Daily Totals and Daily Stats tables are rounded to whole
   minutes and show no seconds (for example `1h 10m`, `18m`). When the report
-  covers earlier calendar months, those days are rolled up into one
-  `Previous months` row in both tables (relative to the report time); the
-  current month stays day-by-day. A `--date` filter shows the selected day
-  individually.
+  covers earlier calendar months, each earlier month is rolled up into its own
+  `YYYY-MM` row in Daily Totals, Daily Stats and Tomatoes (relative to the
+  report time); the current month stays day-by-day. A `--date` filter shows the
+  selected day individually.
 - A **Tomatoes** table per day: started, completed, uninterrupted, interrupted,
   and abandoned counts, with per-day and overall totals.
 - A stacked bar chart comparing work, pause, interruption and idle time per
