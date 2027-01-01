@@ -36,6 +36,30 @@ fn add(text: u8[>..]&, t: model::Tracker&, kind: model::Kind, source: model::Sou
     testutil::check(ok, "apply event in summary test log");
 }
 
+fn check_rounded_duration() {
+    var s: u8[>..] = [];
+    summary::format_duration_rounded(s, 0);
+    testutil::check(s == "0m", "zero rounds to 0m");
+    s.clear();
+    summary::format_duration_rounded(s, 29);
+    testutil::check(s == "0m", "29s rounds down to 0m");
+    s.clear();
+    summary::format_duration_rounded(s, 30);
+    testutil::check(s == "1m", "30s rounds up to 1m");
+    s.clear();
+    summary::format_duration_rounded(s, 90);
+    testutil::check(s == "2m", "90s rounds to 2m");
+    s.clear();
+    summary::format_duration_rounded(s, 3599);
+    testutil::check(s == "1h 00m", "3599s rounds to 1h 00m");
+    s.clear();
+    summary::format_duration_rounded(s, 4200);
+    testutil::check(s == "1h 10m", "4200s is 1h 10m");
+    s.clear();
+    summary::format_duration_rounded(s, 1050);
+    testutil::check(s == "18m", "17m30s rounds to 18m");
+}
+
 fn check_short_duration() {
     var s: u8[>..] = [];
     summary::format_short_duration(s, 12 * 3600 + 6 * 60);
@@ -232,7 +256,8 @@ fn check_main_day_html() {
     has_text(html, "Work window: 09:00:00 - 11:00:00 (2h 00m 00s)", "work window in detail header");
     testutil::check(find(html, "<th class='num'>Work window</th>") < 0,
                     "work window is not a daily stats column");
-    has_text(html, "17m 30s", "average work stretch shown");
+    has_text(html, "<td class='num'>4</td><td class='num'>20m</td><td class='num'>18m</td>",
+              "average work stretch is rounded in daily stats");
     has_text(html, "Work vs Interruption Time", "chart section");
     has_text(html, "Daily Detail", "detail section");
     has_text(html, "<svg viewBox='0 0 1000 64'", "daily bar chart svg");
@@ -262,9 +287,8 @@ fn check_main_day_html() {
     testutil::check(pause_bar >= 0 && int_bar > pause_bar,
                      "chart stacks work, pause, interruption");
     has_text(html, "2026-01-01", "date shown");
-    has_text(html, "1h 10m 00s", "work duration shown");
-    has_text(html, "30m 00s", "interruption duration shown");
-    has_text(html, "20m 00s", "pause duration shown");
+    has_text(html, "<tr><td>2026-01-01</td><td class='num'>1h 10m</td><td class='num'>20m</td><td class='num'>30m</td><td class='num'>2h 00m</td><td class='num'>58%</td><td class='num'>3</td><td class='num'>9h 07m</td></tr>",
+              "daily totals row is rounded to minutes");
     has_text(html, "<td class='num'>3</td>", "distraction count cell");
     has_text(html, "fill='#2e7d32'", "work color in chart");
     has_text(html, "fill='#c2410c'", "interruption color in chart");
@@ -323,8 +347,9 @@ fn check_day_split() {
     let html = read_all(html_path);
     has_text(html, "2026-01-01", "split day 0 present");
     has_text(html, "2026-01-02", "split day 1 present");
-    has_text(html, "10m 00s", "day0 gets 10m");
-    has_text(html, "20m 00s", "day1 gets 20m");
+    has_text(html, "<td class='num'>10m</td>", "day0 gets 10m in the table");
+    has_text(html, "<td class='num'>20m</td>", "day1 gets 20m in the table");
+    has_text(html, "<td class='num'>23h 50m</td>", "day0 idle is the whole past day");
     let totals_at = find(html, "<h2>Daily Totals</h2>");
     let stats_at = find(html, "<h2>Daily Stats</h2>");
     let tomatoes_at = find(html, "<h2>Tomatoes</h2>");
@@ -417,7 +442,7 @@ fn check_idle_transition() {
     has_text(html, "height='20' fill='#e8ecf0'><title>Idle ", "idle bar at end of daily chart");
     testutil::check(find(html, "#546e7a") < 0, "old dark idle gray is gone");
     has_text(html, "1h 01m 50s", "idle includes untracked time up to now");
-    has_text(html, "</td><td class='num'>1h 00m 00s</td>", "longest idle includes leading untracked gap");
+    has_text(html, "</td><td class='num'>1h 00m</td>", "longest idle includes leading untracked gap");
     let _ = delete_file(path);
     let _ = delete_file(html_path);
 }
@@ -440,10 +465,10 @@ fn check_idle_cutoff() {
     testutil::check(summary::generate_file(path, html_path, "", day1 + 39600, false),
                     "generate idle cutoff HTML");
     let html = read_all(html_path);
-    has_text(html, "<td class='num'>23h 00m 00s</td>", "past day idle is the whole day minus active");
-    has_text(html, "<td class='num'>10h 00m 00s</td>", "today idle stops at now");
-    has_text(html, "<td class='num'>14h 00m 00s</td>", "past day longest idle gap");
-    has_text(html, "<td class='num'>9h 00m 00s</td>", "today longest idle gap");
+    has_text(html, "<td class='num'>23h 00m</td>", "past day idle is the whole day minus active");
+    has_text(html, "<td class='num'>10h 00m</td>", "today idle stops at now");
+    has_text(html, "<td class='num'>14h 00m</td>", "past day longest idle gap");
+    has_text(html, "<td class='num'>9h 00m</td>", "today longest idle gap");
     has_text(html, "<text x='990' y='41' text-anchor='end'>10h</text>",
               "today chart idle value");
     has_text(html, "<text x='990' y='75' text-anchor='end'>23h</text>",
@@ -555,7 +580,65 @@ fn check_adjacent_duration_merges() {
     let _ = delete_file(html_path);
 }
 
+fn check_month_rollup() {
+    let jan1:  i64 = 1767225600; // 2026-01-01
+    let jan30: i64 = jan1 + 29 * 86400;
+    let jan31: i64 = jan1 + 30 * 86400;
+    let feb1:  i64 = jan1 + 31 * 86400;
+    let feb2:  i64 = feb1 + 86400;
+    let now:   i64 = feb2 + 12 * 3600; // 2026-02-02 12:00
+    let base = testutil::temp_path("summary-rollup");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let filtered_path = with_suffix(base, "-filtered.html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    let _ = delete_file(filtered_path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, jan30 + 32400);
+    add(text, t, model::Kind.Stop, model::Source.Cli, jan30 + 36000);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, jan31 + 32400);
+    add(text, t, model::Kind.Stop, model::Source.Cli, jan31 + 39600);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, feb1 + 32400);
+    add(text, t, model::Kind.Stop, model::Source.Cli, feb1 + 36000);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, feb2 + 32400);
+    add(text, t, model::Kind.Stop, model::Source.Cli, feb2 + 36000);
+    testutil::check(model::append_log(path, text), "write month rollup log");
+    testutil::check(summary::generate_file(path, html_path, "", now, false),
+                    "generate month rollup HTML");
+    let html = read_all(html_path);
+    let totals_at = find(html, "<h2>Daily Totals</h2>");
+    let stats_at = find(html, "<h2>Daily Stats</h2>");
+    let tomatoes_at = find(html, "<h2>Tomatoes</h2>");
+    let totals = html[totals_at..stats_at];
+    let stats = html[stats_at..tomatoes_at];
+    has_text(totals, "<tr><td>Previous months</td><td class='num'>3h 00m</td><td class='num'>0m</td><td class='num'>0m</td><td class='num'>3h 00m</td><td class='num'>100%</td><td class='num'>0</td><td class='num'>45h 00m</td></tr>",
+              "previous months roll up in daily totals");
+    has_text(stats, "<tr><td>Previous months</td><td class='num'>2</td><td class='num'>2h 00m</td><td class='num'>1h 30m</td><td class='num'>0m</td><td class='num'>0m</td><td class='num'>14h 00m</td><td class='num'>0</td></tr>",
+              "previous months roll up in daily stats");
+    testutil::check(find(totals, "2026-01-30") < 0 && find(totals, "2026-01-31") < 0,
+                    "previous month days are not individual in daily totals");
+    testutil::check(find(stats, "2026-01-30") < 0 && find(stats, "2026-01-31") < 0,
+                    "previous month days are not individual in daily stats");
+    has_text(totals, "2026-02-01", "current month day stays individual in daily totals");
+    has_text(stats, "2026-02-02", "current month day stays individual in daily stats");
+    testutil::check(summary::generate_file(path, filtered_path, "2026-01-31", now, false),
+                    "generate filtered past month HTML");
+    let filtered = read_all(filtered_path);
+    let ftotals_at = find(filtered, "<h2>Daily Totals</h2>");
+    let fstats_at = find(filtered, "<h2>Daily Stats</h2>");
+    let ftotals = filtered[ftotals_at..fstats_at];
+    has_text(ftotals, "<td>2026-01-31</td>", "date filter shows the selected past day individually");
+    testutil::check(find(ftotals, "Previous months") < 0,
+                    "date filter does not roll up the selected day");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    let _ = delete_file(filtered_path);
+}
+
 fn main() {
+    check_rounded_duration();
     check_short_duration();
     check_long_chart_columns();
     check_escape();
@@ -572,5 +655,6 @@ fn main() {
     check_empty_log();
     check_crash_recovery();
     check_idle_transition();
+    check_month_rollup();
     print("summary_test: ok (", testutil::check_count, " checks)");
 }
