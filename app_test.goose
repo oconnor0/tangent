@@ -81,6 +81,8 @@ fn check_full_sequence() {
     testutil::check(find(text, "Tomatoes: 0 started, 0 completed (0 uninterrupted, 0 interrupted), 0 abandoned") >= 0,
                     "status shows today tomato count");
     testutil::check(find(text, "Work: 50s") >= 0, "status work 50s");
+    testutil::check(find(text, "Work window: 00:01:40 - 00:03:30 (1m 50s)") >= 0,
+                    "status work window");
     testutil::check(find(text, "Interruptions: 10s") >= 0, "status interruption 10s");
     testutil::check(find(text, "Pauses: 50s") >= 0, "status pause 50s");
     testutil::check(find(text, "Distractions: 1") >= 0, "status distractions 1");

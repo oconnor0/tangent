@@ -97,6 +97,9 @@ hooks.
 - `summary` command renders a standalone HTML report: daily totals table,
   stacked bar chart of work/interruptions/pauses per day, and per-day detail
   with a 24-hour timeline and segment table.
+- `status` reports the daemon state and today's totals, including the day's
+  work window (`HH:MM:SS - HH:MM:SS (duration)` from the first work start to
+  the last work stop).
 - Headless mode (`--headless`) and a headless test suite.
 
 ## Requirements
@@ -219,8 +222,10 @@ The generated HTML has:
 - A per-day table: date, work, pauses, interruptions, tracked total, work
   share, distraction count, and idle time.
 - A **Daily Stats** table per day: work stretches, longest work stretch,
-  average work stretch, longest pause, longest interruption, longest idle, and
-  completed tomatoes.
+  average work stretch, work window (first work started to last work stopped,
+  with start time, end time and duration), longest pause, longest interruption,
+  longest idle, and completed tomatoes. The Overall row shows the widest work
+  window.
 - A **Tomatoes** table per day: started, completed, uninterrupted, interrupted,
   and abandoned counts, with per-day and overall totals.
 - A stacked bar chart comparing work, pause, interruption and idle time per

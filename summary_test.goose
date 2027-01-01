@@ -179,7 +179,11 @@ fn check_main_day_html() {
     has_text(html, version_text, "version shown");
     has_text(html, "Daily Totals", "totals section");
     has_text(html, "Daily Stats", "stats section");
-    has_text(html, "Longest work stretch", "longest work stat");
+    has_text(html, "<th class='num'>Longest work stretch</th>", "longest work stat");
+    has_text(html, "<th class='num'>Work window</th><th class='num'>Window duration</th>",
+              "work window columns");
+    has_text(html, "<td class='num'>09:00:00 - 11:00:00</td><td class='num'>2h 00m 00s</td>",
+              "work window times and duration");
     has_text(html, "17m 30s", "average work stretch shown");
     has_text(html, "Work vs Interruption Time", "chart section");
     has_text(html, "Daily Detail", "detail section");
@@ -344,12 +348,56 @@ fn check_idle_transition() {
     let _ = delete_file(html_path);
 }
 
+fn check_work_window() {
+    let day0: i64 = 1767225600; // 2026-01-01 00:00:00 UTC
+    let day1: i64 = day0 + 86400;
+    let base = testutil::temp_path("summary-window");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, day0 + 32400);        // 09:00
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, day0 + 34200);        // pause 09:30
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 36000);       // resume 10:00
+    add(text, t, model::Kind.Interruption, model::Source.Hotkey, day0 + 36900); // interruption 10:15
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, day0 + 37800);       // resume 10:30
+    add(text, t, model::Kind.Stop, model::Source.Cli, day0 + 38700);            // stop 10:45
+    add(text, t, model::Kind.Start, model::Source.Hotkey, day1 + 50400);       // next day 14:00
+    add(text, t, model::Kind.Stop, model::Source.Cli, day1 + 51600);            // stop 14:20
+    testutil::check(model::append_log(path, text), "write work window log");
+
+    let d0, found0 = summary::today_summary(path, day0 + 40000, false);
+    testutil::check(found0, "work window day0 found");
+    testutil::check_eq_i64(d0.work_window_start, day0 + 32400, "day0 window starts at first work");
+    testutil::check_eq_i64(d0.work_window_end, day0 + 38700, "day0 window ends at last work stop");
+    testutil::check_eq_i64(summary::work_window_seconds(d0), 6300, "day0 window is 1h 45m");
+    testutil::check_eq_i64(d0.work, 3600, "day0 work is the sum of the three stretches");
+    let d1, found1 = summary::today_summary(path, day1 + 52000, false);
+    testutil::check(found1, "work window day1 found");
+    testutil::check_eq_i64(summary::work_window_seconds(d1), 1200, "day1 window is 20m");
+
+    testutil::check(summary::generate_file(path, html_path, "", day1 + 52000, false),
+                    "generate work window HTML");
+    let html = read_all(html_path);
+    has_text(html, "<td class='num'>09:00:00 - 10:45:00</td><td class='num'>1h 45m 00s</td>",
+              "day0 work window row");
+    has_text(html, "<td class='num'>14:00:00 - 14:20:00</td><td class='num'>20m 00s</td>",
+              "day1 work window row");
+    has_text(html, "<td>Overall</td><td class='num'>4</td><td class='num'>30m 00s</td><td class='num'>20m 00s</td><td class='num'>09:00:00 - 10:45:00</td><td class='num'>1h 45m 00s</td>",
+              "overall shows the widest work window");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+}
+
 fn main() {
     check_escape();
     check_version_link();
     check_brief_state_collapse();
     check_tomatoes();
     check_summary_path();
+    check_work_window();
     check_main_day_html();
     check_day_split();
     check_empty_log();
