@@ -222,10 +222,8 @@ The generated HTML has:
 - A per-day table: date, work, pauses, interruptions, tracked total, work
   share, distraction count, and idle time.
 - A **Daily Stats** table per day: work stretches, longest work stretch,
-  average work stretch, work window (first work started to last work stopped,
-  with start time, end time and duration), longest pause, longest interruption,
-  longest idle, and completed tomatoes. The Overall row shows the widest work
-  window.
+  average work stretch, longest pause, longest interruption, longest idle, and
+  completed tomatoes.
 - A **Tomatoes** table per day: started, completed, uninterrupted, interrupted,
   and abandoned counts, with per-day and overall totals.
 - A stacked bar chart comparing work, pause, interruption and idle time per
@@ -234,9 +232,10 @@ The generated HTML has:
   end of each bar and is not part of tracked total or work share. Completed
   tomatoes are overlaid as a centered solid red bar; abandoned tomatoes are
   overlaid as a centered hatched red bar.
-- Per-day detail, newest day first: a 24-hour timeline (with gray idle spans,
-  solid red completed tomato bars, hatched abandoned tomato bars and purple
-  distraction markers) and a table of each work/interruption/pause span, idle
+- Per-day detail, newest day first: a header with the day's work window (first
+  work start to last work stop, with its duration), a 24-hour timeline (with
+  gray idle spans, solid red completed tomato bars, hatched abandoned tomato
+  bars and purple distraction markers) and a table of each work/interruption/pause span, idle
   span, tomato row (`Tomato`, `Tomato (interrupted)`, `Tomato (abandoned)`),
   and distraction row (duration `instant`) sorted into the timeline between the
   spans they distract from.

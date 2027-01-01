@@ -105,12 +105,7 @@ fn status_text(t: model::Tracker, data_path: const u8[:], now: i64,
     summary::format_duration(out, today.work);
     out.push('\n');
     out.append("  Work window: ");
-    summary::format_work_window(out, today);
-    if (summary::work_window_seconds(today) > 0) {
-        out.append(" (");
-        summary::format_duration(out, summary::work_window_seconds(today));
-        out.append(")");
-    }
+    summary::format_work_window_duration(out, today);
     out.push('\n');
     out.append("  Pauses: ");
     summary::format_duration(out, today.pause);

@@ -631,6 +631,16 @@ fn format_work_window(out: u8[>..]&, d: DaySummary) {
     format_clock(out, d.work_window_end);
 }
 
+fn format_work_window_duration(out: u8[>..]&, d: DaySummary) {
+    format_work_window(out, d);
+    let secs = work_window_seconds(d);
+    if secs > 0 {
+        out.append(" (");
+        format_duration(out, secs);
+        out.append(")");
+    }
+}
+
 fn write_css(out: u8[>..]&) {
     out.append(":root { color-scheme: light; }\n");
     out.append("* { box-sizing: border-box; }\n");
@@ -716,17 +726,14 @@ fn render_table(out: u8[>..]&, days: DaySummary[>..]&) {
 }
 
 fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
-    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Work window</th><th class='num'>Window duration</th><th class='num'>Longest pause</th><th class='num'>Longest interruption</th><th class='num'>Longest idle</th><th class='num'>Tomatoes</th></tr></thead><tbody>");
-    var total_stretches:  i64 = 0;
-    var total_work:       i64 = 0;
-    var max_work:         i64 = 0;
-    var max_int:          i64 = 0;
-    var max_pause:        i64 = 0;
-    var max_idle:         i64 = 0;
-    var total_tomatoes:   i64 = 0;
-    var max_window:       i64 = 0;
-    var max_window_start: i64 = 0;
-    var max_window_end:   i64 = 0;
+    out.append("<table><thead><tr><th>Date</th><th class='num'>Work stretches</th><th class='num'>Longest work stretch</th><th class='num'>Avg work stretch</th><th class='num'>Longest pause</th><th class='num'>Longest interruption</th><th class='num'>Longest idle</th><th class='num'>Tomatoes</th></tr></thead><tbody>");
+    var total_stretches: i64 = 0;
+    var total_work:      i64 = 0;
+    var max_work:        i64 = 0;
+    var max_int:         i64 = 0;
+    var max_pause:       i64 = 0;
+    var max_idle:        i64 = 0;
+    var total_tomatoes:  i64 = 0;
     for d in days {
         total_stretches += d.work_stretches;
         total_work += d.work;
@@ -735,12 +742,6 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
         if d.longest_pause > max_pause { max_pause = d.longest_pause; }
         if d.longest_idle > max_idle { max_idle = d.longest_idle; }
         total_tomatoes += d.tomato_completed;
-        let window = work_window_seconds(d);
-        if window > max_window {
-            max_window = window;
-            max_window_start = d.work_window_start;
-            max_window_end = d.work_window_end;
-        }
         out.append("<tr><td>");
         format_date(out, d.day_start);
         out.append("</td><td class='num'>");
@@ -750,10 +751,6 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
         out.append("</td><td class='num'>");
         let avg = if d.work_stretches > 0 { d.work / d.work_stretches } else { 0 };
         format_duration(out, avg);
-        out.append("</td><td class='num'>");
-        format_work_window(out, d);
-        out.append("</td><td class='num'>");
-        format_duration(out, window);
         out.append("</td><td class='num'>");
         format_duration(out, d.longest_pause);
         out.append("</td><td class='num'>");
@@ -771,16 +768,6 @@ fn render_stats_table(out: u8[>..]&, days: DaySummary[>..]&) {
     out.append("</td><td class='num'>");
     let overall_avg = if total_stretches > 0 { total_work / total_stretches } else { 0 };
     format_duration(out, overall_avg);
-    out.append("</td><td class='num'>");
-    if max_window > 0 {
-        format_clock(out, max_window_start);
-        out.append(" - ");
-        format_clock(out, max_window_end);
-    } else {
-        out.append("none");
-    }
-    out.append("</td><td class='num'>");
-    format_duration(out, max_window);
     out.append("</td><td class='num'>");
     format_duration(out, max_pause);
     out.append("</td><td class='num'>");
@@ -1184,7 +1171,9 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
                       tomatoes: TomatoSpan[>..]&) {
     out.append("<section class='card'><h3>");
     format_date(out, day.day_start);
-    out.append(" <span class='muted'>");
+    out.append(" <span class='muted'>Work window: ");
+    format_work_window_duration(out, day);
+    out.append(" · ");
     format_duration(out, day.work);
     out.append(" work · ");
     format_duration(out, day.pause);

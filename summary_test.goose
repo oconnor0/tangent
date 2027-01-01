@@ -180,10 +180,9 @@ fn check_main_day_html() {
     has_text(html, "Daily Totals", "totals section");
     has_text(html, "Daily Stats", "stats section");
     has_text(html, "<th class='num'>Longest work stretch</th>", "longest work stat");
-    has_text(html, "<th class='num'>Work window</th><th class='num'>Window duration</th>",
-              "work window columns");
-    has_text(html, "<td class='num'>09:00:00 - 11:00:00</td><td class='num'>2h 00m 00s</td>",
-              "work window times and duration");
+    has_text(html, "Work window: 09:00:00 - 11:00:00 (2h 00m 00s)", "work window in detail header");
+    testutil::check(find(html, "<th class='num'>Work window</th>") < 0,
+                    "work window is not a daily stats column");
     has_text(html, "17m 30s", "average work stretch shown");
     has_text(html, "Work vs Interruption Time", "chart section");
     has_text(html, "Daily Detail", "detail section");
@@ -381,12 +380,12 @@ fn check_work_window() {
     testutil::check(summary::generate_file(path, html_path, "", day1 + 52000, false),
                     "generate work window HTML");
     let html = read_all(html_path);
-    has_text(html, "<td class='num'>09:00:00 - 10:45:00</td><td class='num'>1h 45m 00s</td>",
-              "day0 work window row");
-    has_text(html, "<td class='num'>14:00:00 - 14:20:00</td><td class='num'>20m 00s</td>",
-              "day1 work window row");
-    has_text(html, "<td>Overall</td><td class='num'>4</td><td class='num'>30m 00s</td><td class='num'>20m 00s</td><td class='num'>09:00:00 - 10:45:00</td><td class='num'>1h 45m 00s</td>",
-              "overall shows the widest work window");
+    has_text(html, "2026-01-01 <span class='muted'>Work window: 09:00:00 - 10:45:00 (1h 45m 00s) · ",
+              "day0 work window in detail header");
+    has_text(html, "2026-01-02 <span class='muted'>Work window: 14:00:00 - 14:20:00 (20m 00s) · ",
+              "day1 work window in detail header");
+    testutil::check(find(html, "<th class='num'>Work window</th>") < 0,
+                    "work window is not a daily stats column");
     let _ = delete_file(path);
     let _ = delete_file(html_path);
 }
