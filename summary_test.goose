@@ -57,6 +57,34 @@ fn check_short_duration() {
     testutil::check(s == "0s", "zero is 0s");
 }
 
+fn check_long_chart_columns() {
+    let day0: i64 = 1767225600;
+    let t0:   i64 = day0 + 100;
+    let base = testutil::temp_path("summary-chart-cols");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, t0);
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, t0 + 60);
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, t0 + 60 + 2 * 3600 + 6 * 60);
+    add(text, t, model::Kind.Interruption, model::Source.Hotkey, t0 + 60 + 2 * 3600 + 6 * 60);
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, t0 + 60 + 5 * 3600 + 42 * 60);
+    add(text, t, model::Kind.Stop, model::Source.Cli, t0 + 60 + 5 * 3600 + 43 * 60);
+    testutil::check(model::append_log(path, text), "write long chart columns log");
+    testutil::check(summary::generate_file(path, html_path, "", t0 + 6 * 3600, false),
+                    "generate long chart columns HTML");
+    let html = read_all(html_path);
+    has_text(html, "<text x='886' y='41' text-anchor='end'>2h</text>",
+              "pause column is shortened to one unit");
+    has_text(html, "<text x='922' y='41' text-anchor='end'>4h</text>",
+              "interruption column is shortened to one unit");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+}
+
 fn check_escape() {
     var esc: u8[>..] = [];
     summary::html_escape(esc, "<a&b>\"'");
@@ -496,6 +524,7 @@ fn check_adjacent_duration_merges() {
 
 fn main() {
     check_short_duration();
+    check_long_chart_columns();
     check_escape();
     check_version_link();
     check_brief_state_collapse();

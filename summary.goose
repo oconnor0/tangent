@@ -619,7 +619,7 @@ fn format_hm(out: u8[>..]&, secs: i64) {
 }
 
 // One unit only (hours, minutes or seconds), rounded to nearest, for the
-// narrow idle value column in the daily chart.
+// narrow value columns in the daily chart.
 fn format_short_duration(out: u8[>..]&, secs: i64) {
     var s = secs;
     if s < 0 { s = 0; }
@@ -1028,14 +1028,14 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
         out.append("' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
-        format_hm(out, d.pause);
+        format_short_duration(out, d.pause);
         out.append("</text>");
         out.append("<text x='");
         format(out, col_int);
         out.append("' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
-        format_hm(out, d.interruption);
+        format_short_duration(out, d.interruption);
         out.append("</text>");
         out.append("<text x='");
         format(out, col_dist);
