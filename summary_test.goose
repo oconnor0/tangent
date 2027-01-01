@@ -186,13 +186,16 @@ fn check_main_day_html() {
     has_text(html, "17m 30s", "average work stretch shown");
     has_text(html, "Work vs Interruption Time", "chart section");
     has_text(html, "Daily Detail", "detail section");
-    has_text(html, "<svg viewBox='0 0 1200 64'", "daily bar chart svg");
+    has_text(html, "<svg viewBox='0 0 1000 64'", "daily bar chart svg");
+    has_text(html, "svg text { fill: #4a5560; font-size: 14px; }",
+              "both charts use the same text size");
     has_text(html, ">Work</text>", "daily chart work column header");
     has_text(html, ">Int</text>", "daily chart interruption column header");
     has_text(html, ">Pause</text>", "daily chart pause column header");
     has_text(html, ">Dist</text>", "daily chart distraction column header");
     has_text(html, ">Idle</text>", "daily chart idle column header");
-    has_text(html, "x='1120'", "daily chart has five value columns");
+    has_text(html, "x='990'", "daily chart has five value columns");
+    has_text(html, "<svg viewBox='0 0 1000 48'", "timeline chart shares the daily chart width");
     has_text(html, "<th class='num'>Work</th><th class='num'>Pauses</th><th class='num'>Interruptions</th>",
               "daily totals order is work, pause, interruption");
     has_text(html, "Distractions</th><th class='num'>Idle</th>",
@@ -201,7 +204,7 @@ fn check_main_day_html() {
               "daily stats order is pause, interruption, idle");
     has_text(html, "Longest idle</th><th class='num'>Tomatoes</th>",
               "daily stats includes completed tomatoes column");
-    has_text(html, "<text x='880' y='12' text-anchor='end'>Work</text><text x='940' y='12' text-anchor='end'>Pause</text><text x='1000' y='12' text-anchor='end'>Int</text>",
+    has_text(html, "<text x='840' y='12' text-anchor='end'>Work</text><text x='886' y='12' text-anchor='end'>Pause</text><text x='922' y='12' text-anchor='end'>Int</text>",
               "chart columns order is work, pause, interruption");
     let pause_bar = find(html, "height='20' fill='#1565c0'");
     let int_bar = find(html, "height='20' fill='#c2410c'");

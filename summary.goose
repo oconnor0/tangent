@@ -691,7 +691,7 @@ fn write_css(out: u8[>..]&) {
     out.append(".dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; }\n");
     out.append(".muted { color: #66727e; font-weight: 400; font-size: .88em; }\n");
     out.append("svg { display: block; width: 100%; height: auto; font-family: inherit; }\n");
-    out.append("svg text { fill: #4a5560; font-size: 12px; }\n");
+    out.append("svg text { fill: #4a5560; font-size: 14px; }\n");
     out.append(".markers { margin-top: .6rem; font-size: .9rem; color: #39424b; }\n");
     out.append(".markers span { display: inline-block; margin-right: .75rem; }\n");
     out.append(".empty { color: #66727e; font-style: italic; }\n");
@@ -848,8 +848,13 @@ fn render_tomatoes_table(out: u8[>..]&, days: DaySummary[>..]&) {
 }
 
 fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpan[>..]&) {
-    let chart_x = 120;
-    let chart_w = 720;
+    let chart_x = 85;
+    let chart_w = 695;
+    let col_work = 840;
+    let col_pause = 886;
+    let col_int = 922;
+    let col_dist = 956;
+    let col_idle = 990;
     let row_h = 34;
     let top = 26;
     var height = top + days.len * row_h + 4;
@@ -859,15 +864,25 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
         let t = d.work + d.pause + d.interruption + d.idle;
         if t > max_total { max_total = t; }
     }
-    out.append("<svg viewBox='0 0 1200 ");
+    out.append("<svg viewBox='0 0 1000 ");
     format_int(out, height, 10, 0, ' ');
     out.append("' role='img' aria-label='Daily work and interruption time'>");
     out.append("<defs><pattern id='tomatoHatchDaily' width='4' height='4' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><rect width='4' height='4' fill='#c62828'/><rect width='2' height='4' fill='#ffffff'/></pattern></defs>");
-    out.append("<text x='880' y='12' text-anchor='end'>Work</text>");
-    out.append("<text x='940' y='12' text-anchor='end'>Pause</text>");
-    out.append("<text x='1000' y='12' text-anchor='end'>Int</text>");
-    out.append("<text x='1055' y='12' text-anchor='end'>Dist</text>");
-    out.append("<text x='1120' y='12' text-anchor='end'>Idle</text>");
+    out.append("<text x='");
+    format(out, col_work);
+    out.append("' y='12' text-anchor='end'>Work</text>");
+    out.append("<text x='");
+    format(out, col_pause);
+    out.append("' y='12' text-anchor='end'>Pause</text>");
+    out.append("<text x='");
+    format(out, col_int);
+    out.append("' y='12' text-anchor='end'>Int</text>");
+    out.append("<text x='");
+    format(out, col_dist);
+    out.append("' y='12' text-anchor='end'>Dist</text>");
+    out.append("<text x='");
+    format(out, col_idle);
+    out.append("' y='12' text-anchor='end'>Idle</text>");
     for d, i in days {
         let y = top + i * row_h;
         var work_px = if max_total > 0 { d.work * chart_w / max_total } else { 0 };
@@ -982,27 +997,37 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
             format_duration(out, tomato_abandoned_secs);
             out.append("</title></rect>");
         }
-        out.append("<text x='880' y='");
+        out.append("<text x='");
+        format(out, col_work);
+        out.append("' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_hm(out, d.work);
         out.append("</text>");
-        out.append("<text x='940' y='");
+        out.append("<text x='");
+        format(out, col_pause);
+        out.append("' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_hm(out, d.pause);
         out.append("</text>");
-        out.append("<text x='1000' y='");
+        out.append("<text x='");
+        format(out, col_int);
+        out.append("' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_hm(out, d.interruption);
         out.append("</text>");
-        out.append("<text x='1055' y='");
+        out.append("<text x='");
+        format(out, col_dist);
+        out.append("' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_int(out, d.distractions, 10, 0, ' ');
         out.append("</text>");
-        out.append("<text x='1120' y='");
+        out.append("<text x='");
+        format(out, col_idle);
+        out.append("' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
         format_hm(out, d.idle);
@@ -1013,11 +1038,11 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
 
 fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
                     markers: Marker[>..]&, tomatoes: TomatoSpan[>..]&) {
-    let x0 = 60;
-    let w = 720;
+    let x0 = 80;
+    let w = 840;
     let y = 8;
     let h = 22;
-    out.append("<svg viewBox='0 0 840 48' role='img' aria-label='24 hour timeline'>");
+    out.append("<svg viewBox='0 0 1000 48' role='img' aria-label='24 hour timeline'>");
     out.append("<defs><pattern id='tomatoHatchTimeline' width='4' height='4' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><rect width='4' height='4' fill='#c62828'/><rect width='2' height='4' fill='#ffffff'/></pattern></defs>");
     out.append("<rect x='");
     format(out, x0);
