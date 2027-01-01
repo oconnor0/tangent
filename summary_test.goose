@@ -243,7 +243,7 @@ fn check_main_day_html() {
     has_text(html, ">Pause</text>", "daily chart pause column header");
     has_text(html, ">Dist</text>", "daily chart distraction column header");
     has_text(html, ">Idle</text>", "daily chart idle column header");
-    has_text(html, "<text x='990' y='41' text-anchor='end'>0s</text>",
+    has_text(html, "<text x='990' y='41' text-anchor='end'>9h</text>",
               "daily chart idle value uses one unit");
     has_text(html, "x='990'", "daily chart has five value columns");
     has_text(html, "<svg viewBox='0 0 1000 48'", "timeline chart shares the daily chart width");
@@ -407,14 +407,47 @@ fn check_idle_transition() {
                     "generate idle HTML");
     let html = read_all(html_path);
     has_text(html, ">Idle</text>", "idle column in chart");
-    has_text(html, "<th class='num'>Longest idle</th>", "idle stat column");
-    has_text(html, "<text x='990' y='41' text-anchor='end'>2m</text>",
+    has_text(html, "<th class='num'>Longest idle</th>", "longest idle column stays named idle");
+    has_text(html, "<text x='990' y='41' text-anchor='end'>1h</text>",
               "idle value is rounded to one unit");
     has_text(html, "idle</span></h3>", "idle in day summary header");
     has_text(html, "<span class='dot idle'></span>Idle", "idle row in detail table");
-    has_text(html, "fill='#546e7a'", "idle gray in timeline");
-    has_text(html, "height='20' fill='#546e7a'><title>Idle ", "idle bar at end of daily chart");
-    has_text(html, "1m 50s", "open idle span extended to now");
+    has_text(html, "fill='#e8ecf0'><title>Idle 01:01:00 - 01:02:00</title>",
+              "idle gray in timeline");
+    has_text(html, "height='20' fill='#e8ecf0'><title>Idle ", "idle bar at end of daily chart");
+    testutil::check(find(html, "#546e7a") < 0, "old dark idle gray is gone");
+    has_text(html, "1h 01m 50s", "idle includes untracked time up to now");
+    has_text(html, "</td><td class='num'>1h 00m 00s</td>", "longest idle includes leading untracked gap");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+}
+
+fn check_idle_cutoff() {
+    let day0: i64 = 1767225600; // 2026-01-01
+    let day1: i64 = day0 + 86400; // 2026-01-02
+    let base = testutil::temp_path("summary-idle-cutoff");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, day0 + 32400);
+    add(text, t, model::Kind.Stop, model::Source.Cli, day0 + 36000);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, day1 + 32400);
+    add(text, t, model::Kind.Stop, model::Source.Cli, day1 + 36000);
+    testutil::check(model::append_log(path, text), "write idle cutoff log");
+    testutil::check(summary::generate_file(path, html_path, "", day1 + 39600, false),
+                    "generate idle cutoff HTML");
+    let html = read_all(html_path);
+    has_text(html, "<td class='num'>23h 00m 00s</td>", "past day idle is the whole day minus active");
+    has_text(html, "<td class='num'>10h 00m 00s</td>", "today idle stops at now");
+    has_text(html, "<td class='num'>14h 00m 00s</td>", "past day longest idle gap");
+    has_text(html, "<td class='num'>9h 00m 00s</td>", "today longest idle gap");
+    has_text(html, "<text x='990' y='41' text-anchor='end'>10h</text>",
+              "today chart idle value");
+    has_text(html, "<text x='990' y='75' text-anchor='end'>23h</text>",
+              "past day chart idle value");
     let _ = delete_file(path);
     let _ = delete_file(html_path);
 }
@@ -533,6 +566,7 @@ fn main() {
     check_tomatoes();
     check_summary_path();
     check_work_window();
+    check_idle_cutoff();
     check_main_day_html();
     check_day_split();
     check_empty_log();

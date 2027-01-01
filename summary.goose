@@ -497,6 +497,48 @@ fn aggregate(days: DaySummary[>..]&, segments: Segment[>..]&, markers: Marker[>.
     sort(days) { a, b => a.day_start > b.day_start };
 }
 
+// The longest gap without a work/pause/interruption span in [day_start, cutoff].
+fn longest_idle_gap(day_start: i64, cutoff: i64, segments: Segment[>..]&) -> i64 {
+    var cursor = day_start;
+    var best: i64 = 0;
+    for seg in segments {
+        if seg.day_start != day_start { continue; }
+        if seg.kind == SpanKind.Idle { continue; }
+        var a = seg.start;
+        var b = seg.end;
+        if a < day_start { a = day_start; }
+        if b > cutoff { b = cutoff; }
+        if b <= a { continue; }
+        if a > cursor {
+            let gap = a - cursor;
+            if gap > best { best = gap; }
+        }
+        if b > cursor { cursor = b; }
+    }
+    if cutoff > cursor {
+        let gap = cutoff - cursor;
+        if gap > best { best = gap; }
+    }
+    return best;
+}
+
+// Idle is recorded Idle time plus time with no entries at all. For a past day
+// that is the whole day; for today it runs up to now.
+fn fill_day_idle(days: DaySummary[>..]&, segments: Segment[>..]&, now: i64) {
+    for i in days.len {
+        let day_start = days[i].day_start;
+        let day_end = day_start + day_length(day_start);
+        var cutoff = now;
+        if cutoff > day_end { cutoff = day_end; }
+        if cutoff < day_start { cutoff = day_start; }
+        let active = days[i].work + days[i].pause + days[i].interruption;
+        var idle = (cutoff - day_start) - active;
+        if idle < 0 { idle = 0; }
+        days[i].idle = idle;
+        days[i].longest_idle = longest_idle_gap(day_start, cutoff, segments);
+    }
+}
+
 fn read_text(path_in: const u8[:]) -> u8[>..] {
     var out: u8[>..] = [];
     if !file_exists(path_in) { return out; }
@@ -706,7 +748,7 @@ fn write_css(out: u8[>..]&) {
     out.append("tfoot td { font-weight: 600; border-top: 2px solid #dfe4e9; }\n");
     out.append(".legend { display: flex; gap: 1.25rem; flex-wrap: wrap; margin: .25rem 0 .75rem; font-size: .9rem; color: #39424b; }\n");
     out.append(".swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .35rem; vertical-align: -.05rem; }\n");
-    out.append(".work { background: #2e7d32; } .interruption { background: #c2410c; } .pause { background: #1565c0; } .distraction { background: #8e24aa; } .idle { background: #546e7a; } .tomato { background: #c62828; }\n");
+    out.append(".work { background: #2e7d32; } .interruption { background: #c2410c; } .pause { background: #1565c0; } .distraction { background: #8e24aa; } .idle { background: #e8ecf0; } .tomato { background: #c62828; }\n");
     out.append(".dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; }\n");
     out.append(".muted { color: #66727e; font-weight: 400; font-size: .88em; }\n");
     out.append("svg { display: block; width: 100%; height: auto; font-family: inherit; }\n");
@@ -968,7 +1010,7 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
             format(out, y);
             out.append("' width='");
             format(out, idle_px);
-            out.append("' height='20' fill='#546e7a'><title>Idle ");
+            out.append("' height='20' fill='#e8ecf0'><title>Idle ");
             format_duration(out, d.idle);
             out.append("</title></rect>");
             x += idle_px;
@@ -1084,11 +1126,11 @@ fn render_timeline(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&,
         let px = off * w / len;
         var pw = dur * w / len;
         if pw < 1 { pw = 1; }
-        var fill = "#546e7a";
+        var fill = "#e8ecf0";
         if seg.kind == SpanKind.Work { fill = "#2e7d32"; }
         else if seg.kind == SpanKind.Pause { fill = "#1565c0"; }
         else if seg.kind == SpanKind.Interruption { fill = "#c2410c"; }
-        else if seg.kind == SpanKind.Idle { fill = "#546e7a"; }
+        else if seg.kind == SpanKind.Idle { fill = "#e8ecf0"; }
         out.append("<rect x='");
         format(out, x0 + px);
         out.append("' y='");
@@ -1389,6 +1431,7 @@ fn generate_file(data_path: const u8[:], out_path: const u8[:], date_filter: con
     let _ = phase;
     let _ = since;
     aggregate(days, segments, markers);
+    fill_day_idle(days, segments, now);
     let shown = filter_days(days, date_filter);
     var html: u8[>..] = [];
     render_html(html, shown, segments, markers, tomatoes, data_path, now, date_filter);

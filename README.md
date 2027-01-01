@@ -201,6 +201,11 @@ span should be extended to the current time.
 - Distractions are instantaneous and counted separately.
 - Spans that cross midnight are split at local-day boundaries, so each day's
   work/interruption/pause totals are attributed to the right local day.
+- In the generated HTML, **Idle** is recorded Idle time plus time with no
+  entries at all. For a past day it is the whole day minus work, pause and
+  interruption; for today it runs from local midnight up to the report time.
+  **Longest idle** in Daily Stats is the longest contiguous gap in that same
+  period. (`tangent status` keeps showing only recorded Idle spans.)
 - If the daemon is still running, `summary` extends the currently open span to
   the current time. If it crashed, the next `start` closes the stale span at the
   last recorded event rather than counting downtime.
