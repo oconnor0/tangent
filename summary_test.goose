@@ -297,11 +297,27 @@ fn check_day_split() {
     has_text(html, "2026-01-02", "split day 1 present");
     has_text(html, "10m 00s", "day0 gets 10m");
     has_text(html, "20m 00s", "day1 gets 20m");
+    let totals_at = find(html, "<h2>Daily Totals</h2>");
+    let stats_at = find(html, "<h2>Daily Stats</h2>");
+    let tomatoes_at = find(html, "<h2>Tomatoes</h2>");
+    let chart_at = find(html, "<h2>Work vs Interruption Time</h2>");
     let detail_at = find(html, "<h2>Daily Detail</h2>");
+    let totals = html[totals_at..stats_at];
+    let stats = html[stats_at..tomatoes_at];
+    let tomatoes = html[tomatoes_at..chart_at];
+    let chart = html[chart_at..detail_at];
     let detail = html[detail_at..];
+    testutil::check(find(totals, "2026-01-02") >= 0 && find(totals, "2026-01-02") < find(totals, "2026-01-01"),
+                    "daily totals are newest first");
+    testutil::check(find(stats, "2026-01-02") >= 0 && find(stats, "2026-01-02") < find(stats, "2026-01-01"),
+                    "daily stats are newest first");
+    testutil::check(find(tomatoes, "2026-01-02") >= 0 && find(tomatoes, "2026-01-02") < find(tomatoes, "2026-01-01"),
+                    "tomatoes table is newest first");
+    testutil::check(find(chart, "2026-01-02") >= 0 && find(chart, "2026-01-02") < find(chart, "2026-01-01"),
+                    "daily chart is newest first");
     let pos_day1 = find(detail, "2026-01-02");
     let pos_day0 = find(detail, "2026-01-01");
-    testutil::check(detail_at >= 0 && pos_day1 >= 0 && pos_day0 >= 0 && pos_day1 < pos_day0,
+    testutil::check(pos_day1 >= 0 && pos_day0 >= 0 && pos_day1 < pos_day0,
                     "daily detail is newest first");
 
     let _ = delete_file(path);

@@ -217,7 +217,8 @@ span should be extended to the current time.
   the local day of `tomato_done`. At completion the tray flashes a green
   checkmark for 5 seconds, then returns to the underlying state.
 
-The generated HTML has:
+The generated HTML has (every per-day section lists days newest first, i.e.
+descending date):
 
 - A per-day table: date, work, pauses, interruptions, tracked total, work
   share, distraction count, and idle time.

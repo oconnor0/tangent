@@ -494,7 +494,7 @@ fn aggregate(days: DaySummary[>..]&, segments: Segment[>..]&, markers: Marker[>.
         let i = ensure_day(days, m.day_start);
         days[i].distractions += 1;
     }
-    sort(days) { a, b => a.day_start < b.day_start };
+    sort(days) { a, b => a.day_start > b.day_start };
 }
 
 fn read_text(path_in: const u8[:]) -> u8[>..] {
@@ -1356,11 +1356,9 @@ fn render_html(out: u8[>..]&, days: DaySummary[>..]&, segments: Segment[>..]&,
     out.append("</section>\n");
 
     out.append("<h2>Daily Detail</h2>\n");
-    var di = days.len - 1;
-    while di >= 0 {
-        render_day_detail(out, days[di], segments, markers, tomatoes);
+    for d in days {
+        render_day_detail(out, d, segments, markers, tomatoes);
         out.push('\n');
-        di -= 1;
     }
     out.append("</body>\n</html>\n");
 }
