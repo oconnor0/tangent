@@ -390,10 +390,41 @@ fn check_work_window() {
     let _ = delete_file(html_path);
 }
 
+fn check_idle_rows_merged() {
+    let day0: i64 = 1767225600;
+    let t0:   i64 = day0 + 3600; // 01:00
+    let base = testutil::temp_path("summary-idle-rows");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, t0);
+    add(text, t, model::Kind.Idle, model::Source.Hotkey, t0 + 300);
+    add(text, t, model::Kind.Stop, model::Source.Cli, t0 + 600);
+    add(text, t, model::Kind.Stop, model::Source.Cli, t0 + 900);
+    add(text, t, model::Kind.Shutdown, model::Source.Signal, t0 + 1200);
+    add(text, t, model::Kind.Stop, model::Source.Cli, t0 + 1500);
+    add(text, t, model::Kind.Start, model::Source.Hotkey, t0 + 1800);
+    add(text, t, model::Kind.Stop, model::Source.Cli, t0 + 1860);
+    testutil::check(model::append_log(path, text), "write idle merge log");
+    testutil::check(summary::generate_file(path, html_path, "", t0 + 2000, false),
+                    "generate idle merge HTML");
+    let html = read_all(html_path);
+    has_text(html, "<span class='dot idle'></span>Idle</td><td>hotkey, cli, signal</td><td class='num'>25m 00s</td>",
+              "consecutive idle rows merge with distinct sources");
+    testutil::check(find(html, "<span class='dot idle'></span>Idle</td><td>hotkey</td>") < 0,
+                    "no separate idle row remains");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+}
+
 fn main() {
     check_escape();
     check_version_link();
     check_brief_state_collapse();
+    check_idle_rows_merged();
     check_tomatoes();
     check_summary_path();
     check_work_window();

@@ -36,6 +36,8 @@ struct TomatoSpan {
     source:      model::Source,
 }
 
+let MAX_DETAIL_SOURCES: i64 = 16;
+
 struct DetailRow {
     start:              i64,
     end:                i64,
@@ -44,7 +46,33 @@ struct DetailRow {
     tomato:             bool,
     tomato_interrupted: bool,
     tomato_abandoned:   bool,
-    source:             model::Source,
+    sources:            model::Source[MAX_DETAIL_SOURCES],
+    source_count:       i64,
+}
+
+fn single_source(source: model::Source) -> model::Source[MAX_DETAIL_SOURCES] {
+    var out: model::Source[MAX_DETAIL_SOURCES] = [model::Source.Unknown; MAX_DETAIL_SOURCES];
+    out[0] = source;
+    return out;
+}
+
+fn add_row_source(row: DetailRow, source: model::Source) -> DetailRow {
+    var out = row;
+    for i in out.source_count {
+        if out.sources[i] == source { return out; }
+    }
+    if out.source_count < MAX_DETAIL_SOURCES {
+        out.sources[out.source_count] = source;
+        out.source_count += 1;
+    }
+    return out;
+}
+
+fn append_row_sources(out: u8[>..]&, row: DetailRow) {
+    for i in row.source_count {
+        if i > 0 { out.append(", "); }
+        html_escape(out, model::source_name(row.sources[i]));
+    }
 }
 
 struct DaySummary {
@@ -1116,6 +1144,16 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
     var rows: DetailRow[>..] = [];
     for seg in segments {
         if seg.day_start != day.day_start { continue; }
+        if seg.kind == SpanKind.Idle && rows.len > 0 {
+            let last = rows.len - 1;
+            if rows[last].kind == SpanKind.Idle && !rows[last].tomato && !rows[last].distraction {
+                var merged = rows[last];
+                if seg.end > merged.end { merged.end = seg.end; }
+                merged = add_row_source(merged, seg.source);
+                rows[last] = merged;
+                continue;
+            }
+        }
         rows.push(DetailRow {
             start:              seg.start,
             end:                seg.end,
@@ -1124,7 +1162,8 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
             tomato:             false,
             tomato_interrupted: false,
             tomato_abandoned:   false,
-            source:             seg.source,
+            sources:            single_source(seg.source),
+            source_count:       1,
         });
     }
     for tm in tomatoes {
@@ -1144,7 +1183,8 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
             tomato:             true,
             tomato_interrupted: tm.interrupted,
             tomato_abandoned:   tm.abandoned,
-            source:             tm.source,
+            sources:            single_source(tm.source),
+            source_count:       1,
         });
     }
     for m in markers {
@@ -1157,7 +1197,8 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
             tomato:             false,
             tomato_interrupted: false,
             tomato_abandoned:   false,
-            source:             m.source,
+            sources:            single_source(m.source),
+            source_count:       1,
         });
     }
     sort(rows) { a, b =>
@@ -1198,14 +1239,14 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
             format_clock(out, row.end);
             if row.distraction {
                 out.append("</td><td><span class='dot distraction'></span>Distraction</td><td>");
-                html_escape(out, model::source_name(row.source));
+                append_row_sources(out, row);
                 out.append("</td><td class='num'>instant</td></tr>");
             } else if row.tomato {
                 out.append("</td><td><span class='dot tomato'></span>Tomato");
                 if row.tomato_interrupted { out.append(" (interrupted)"); }
                 else if row.tomato_abandoned { out.append(" (abandoned)"); }
                 out.append("</td><td>");
-                html_escape(out, model::source_name(row.source));
+                append_row_sources(out, row);
                 out.append("</td><td class='num'>");
                 format_duration(out, row.end - row.start);
                 out.append("</td></tr>");
@@ -1215,7 +1256,7 @@ fn render_day_detail(out: u8[>..]&, day: DaySummary, segments: Segment[>..]&, ma
                 out.append("'></span>");
                 out.append(span_kind_name(row.kind));
                 out.append("</td><td>");
-                html_escape(out, model::source_name(row.source));
+                append_row_sources(out, row);
                 out.append("</td><td class='num'>");
                 format_duration(out, row.end - row.start);
                 out.append("</td></tr>");
