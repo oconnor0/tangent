@@ -59,7 +59,7 @@ hooks.
   arrow for uninstall success, and a red `!` for failure. Old copies in the
   Windows install directory are cleaned up best-effort.
 - The tray icon shows the current state, using the same colors as the HTML
-  report and a consistent white glyph:
+  report:
 
   | State | Background | Glyph |
   |---|---|---|
@@ -67,15 +67,16 @@ hooks.
   | Interrupted | orange `#c2410c` | stop square |
   | Paused | blue `#1565c0` | pause bars |
   | Distraction | purple `#8e24aa` | ellipsis (three square dots) flash for 3 seconds, then back to the underlying state |
-  | Idle | blue-gray `#546e7a` | dash |
+  | Idle | light gray `#e8ecf0` | dark slate `#37474f` dash |
   | Tomato | red `#c62828` | white circle with a tiny downward-pointing triangle leaf on top, 25-minute timer |
   | Tomato done | green `#2e7d32` | white checkmark flash for 5 seconds |
   | Install notice | teal `#00695c` | flipped eject arrow (down triangle over bar) for 3 seconds |
   | Uninstall notice | slate `#455a64` | eject arrow (up triangle over bar) for 3 seconds |
   | Error notice | red `#c62828` | exclamation mark for 3 seconds |
 
-  The backgrounds were chosen so every glyph can be white with at least 5:1
-  contrast. The HTML interruption color uses the same `#c2410c`.
+  All states use a white glyph with at least 5:1 contrast, except Idle, which
+  uses dark slate `#37474f` on `#e8ecf0` (8.1:1). The HTML interruption color
+  uses the same `#c2410c`; the HTML idle color is the same `#e8ecf0`.
 - All symbols come from one shared pixel mask (`shape_pixel()` in
   `platform.goose`, built into a bitmap and handed to the C renderers), so the
   X11 and Windows renderers draw the same geometry. In the

@@ -102,11 +102,13 @@ static const int HOTKEY_EVENTS[6] = {IT_EV_DISTRACTION, IT_EV_INTERRUPTION,
                                        IT_EV_IDLE, IT_EV_TOMATO};
 
 /* Palette shared with summary.goose. Every background takes a white glyph
-   (all are >= 5:1 contrast with #ffffff). */
+   (all are >= 5:1 contrast with #ffffff), except idle which takes a dark
+   glyph on the light #e8ecf0 background. */
 #define IT_COLOR_WORKING_HEX "#2e7d32"
 #define IT_COLOR_INTERRUPTED_HEX "#c2410c"
 #define IT_COLOR_PAUSED_HEX "#1565c0"
-#define IT_COLOR_IDLE_HEX "#546e7a"
+#define IT_COLOR_IDLE_HEX "#e8ecf0"
+#define IT_COLOR_IDLE_FG_HEX "#37474f"
 #define IT_COLOR_DISTRACTION_HEX "#8e24aa"
 #define IT_COLOR_NOTICE_INSTALL_HEX "#00695c"
 #define IT_COLOR_NOTICE_UNINSTALL_HEX "#455a64"
@@ -391,6 +393,11 @@ static const char *x11_state_color(int state) {
     return IT_COLOR_WORKING_HEX;
 }
 
+static const char *x11_state_fg(int state) {
+    if (state == IT_TRAY_IDLE) return IT_COLOR_IDLE_FG_HEX;
+    return "#ffffff";
+}
+
 static void x11_handle_hotkey(KeyCode code) {
     for (int k = 0; k < 6; k++) {
         if (code == g_keycodes[k]) {
@@ -410,7 +417,9 @@ static void x11_draw_tray(void) {
     if (w < 4) w = 22;
     if (h < 4) h = 22;
     unsigned long bg = x11_alloc_color(g_dpy, x11_state_color(g_tray_state), WhitePixel(g_dpy, screen));
-    unsigned long fg = x11_alloc_color(g_dpy, "#ffffff", WhitePixel(g_dpy, screen));
+    unsigned long fg_fallback = g_tray_state == IT_TRAY_IDLE ? BlackPixel(g_dpy, screen)
+                                                              : WhitePixel(g_dpy, screen);
+    unsigned long fg = x11_alloc_color(g_dpy, x11_state_fg(g_tray_state), fg_fallback);
     XSetForeground(g_dpy, g_tray_gc, bg);
     XFillRectangle(g_dpy, g_tray_window, g_tray_gc, 0, 0, (unsigned)w, (unsigned)h);
 
@@ -1313,7 +1322,7 @@ static HICON win_make_state_icon(int state) {
     uint32_t bg;
     if (state == IT_TRAY_INTERRUPTED) bg = 0xFFc2410cu;
     else if (state == IT_TRAY_PAUSED) bg = 0xFF1565c0u;
-    else if (state == IT_TRAY_IDLE) bg = 0xFF546e7au;
+    else if (state == IT_TRAY_IDLE) bg = 0xFFe8ecf0u;
     else if (state == IT_TRAY_DISTRACTION) bg = 0xFF8e24aau;
     else if (state == IT_TRAY_NOTICE_INSTALL) bg = 0xFF00695cu;
     else if (state == IT_TRAY_NOTICE_UNINSTALL) bg = 0xFF455a64u;
@@ -1321,7 +1330,7 @@ static HICON win_make_state_icon(int state) {
     else if (state == IT_TRAY_TOMATO) bg = 0xFFc62828u;
     else if (state == IT_TRAY_TOMATO_DONE) bg = 0xFF2e7d32u;
     else bg = 0xFF2e7d32u;
-    const uint32_t fg = 0xFFFFFFFFu;
+    const uint32_t fg = state == IT_TRAY_IDLE ? 0xFF37474fu : 0xFFFFFFFFu;
 
     BITMAPV5HEADER bi;
     memset(&bi, 0, sizeof(bi));
