@@ -229,9 +229,10 @@ The generated HTML has:
 - A stacked bar chart comparing work, pause, interruption and idle time per
   day (most productive/intentional to least), with five narrow value columns
   (Work / Pause / Int / Dist / Idle) per day. Idle is the gray segment at the
-  end of each bar and is not part of tracked total or work share. Completed
-  tomatoes are overlaid as a centered solid red bar; abandoned tomatoes are
-  overlaid as a centered hatched red bar.
+  end of each bar and is not part of tracked total or work share. The idle
+  value is rounded to one unit (`12h`, `45m`, `30s`) so it does not collide
+  with the Dist column. Completed tomatoes are overlaid as a centered solid
+  red bar; abandoned tomatoes are overlaid as a centered hatched red bar.
 - Per-day detail, newest day first: a header with the day's work window (first
   work start to last work stop, with its duration), a 24-hour timeline (with
   gray idle spans, solid red completed tomato bars, hatched abandoned tomato

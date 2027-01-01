@@ -618,6 +618,25 @@ fn format_hm(out: u8[>..]&, secs: i64) {
     }
 }
 
+// One unit only (hours, minutes or seconds), rounded to nearest, for the
+// narrow idle value column in the daily chart.
+fn format_short_duration(out: u8[>..]&, secs: i64) {
+    var s = secs;
+    if s < 0 { s = 0; }
+    if s >= 3600 {
+        format(out, (s + 1800) / 3600, "h");
+    } else if s >= 60 {
+        let minutes = (s + 30) / 60;
+        if minutes >= 60 {
+            out.append("1h");
+        } else {
+            format(out, minutes, "m");
+        }
+    } else {
+        format(out, s, "s");
+    }
+}
+
 fn format_date(out: u8[>..]&, ts: i64) {
     platform::it_platform_local_date(ts, out);
 }
@@ -1030,7 +1049,7 @@ fn render_daily_chart(out: u8[>..]&, days: DaySummary[>..]&, tomatoes: TomatoSpa
         out.append("' y='");
         format(out, y + 15);
         out.append("' text-anchor='end'>");
-        format_hm(out, d.idle);
+        format_short_duration(out, d.idle);
         out.append("</text>");
     }
     out.append("</svg>");

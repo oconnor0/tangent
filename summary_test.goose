@@ -36,6 +36,27 @@ fn add(text: u8[>..]&, t: model::Tracker&, kind: model::Kind, source: model::Sou
     testutil::check(ok, "apply event in summary test log");
 }
 
+fn check_short_duration() {
+    var s: u8[>..] = [];
+    summary::format_short_duration(s, 12 * 3600 + 6 * 60);
+    testutil::check(s == "12h", "12h 06m rounds to 12h");
+    s.clear();
+    summary::format_short_duration(s, 12 * 3600 + 36 * 60);
+    testutil::check(s == "13h", "12h 36m rounds to 13h");
+    s.clear();
+    summary::format_short_duration(s, 59 * 60 + 40);
+    testutil::check(s == "1h", "59m 40s rounds to 1h");
+    s.clear();
+    summary::format_short_duration(s, 45 * 60);
+    testutil::check(s == "45m", "45m stays 45m");
+    s.clear();
+    summary::format_short_duration(s, 45);
+    testutil::check(s == "45s", "45s stays 45s");
+    s.clear();
+    summary::format_short_duration(s, 0);
+    testutil::check(s == "0s", "zero is 0s");
+}
+
 fn check_escape() {
     var esc: u8[>..] = [];
     summary::html_escape(esc, "<a&b>\"'");
@@ -194,6 +215,8 @@ fn check_main_day_html() {
     has_text(html, ">Pause</text>", "daily chart pause column header");
     has_text(html, ">Dist</text>", "daily chart distraction column header");
     has_text(html, ">Idle</text>", "daily chart idle column header");
+    has_text(html, "<text x='990' y='41' text-anchor='end'>0s</text>",
+              "daily chart idle value uses one unit");
     has_text(html, "x='990'", "daily chart has five value columns");
     has_text(html, "<svg viewBox='0 0 1000 48'", "timeline chart shares the daily chart width");
     has_text(html, "<th class='num'>Work</th><th class='num'>Pauses</th><th class='num'>Interruptions</th>",
@@ -341,6 +364,8 @@ fn check_idle_transition() {
     let html = read_all(html_path);
     has_text(html, ">Idle</text>", "idle column in chart");
     has_text(html, "<th class='num'>Longest idle</th>", "idle stat column");
+    has_text(html, "<text x='990' y='41' text-anchor='end'>2m</text>",
+              "idle value is rounded to one unit");
     has_text(html, "idle</span></h3>", "idle in day summary header");
     has_text(html, "<span class='dot idle'></span>Idle", "idle row in detail table");
     has_text(html, "fill='#546e7a'", "idle gray in timeline");
@@ -454,6 +479,7 @@ fn check_adjacent_duration_merges() {
 }
 
 fn main() {
+    check_short_duration();
     check_escape();
     check_version_link();
     check_brief_state_collapse();
