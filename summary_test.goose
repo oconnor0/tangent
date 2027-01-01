@@ -420,11 +420,42 @@ fn check_idle_rows_merged() {
     let _ = delete_file(html_path);
 }
 
+fn check_adjacent_duration_merges() {
+    let day0: i64 = 1767225600;
+    let t0:   i64 = day0 + 3600; // 01:00
+    let base = testutil::temp_path("summary-adjacent");
+    let path = with_suffix(base, ".jsonl");
+    let html_path = with_suffix(base, ".html");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+    var t = model::new_tracker();
+    var text: u8[>..] = [];
+    add(text, t, model::Kind.Start, model::Source.Hotkey, t0);
+    add(text, t, model::Kind.Lock, model::Source.Lock, t0 + 300);
+    add(text, t, model::Kind.Unlock, model::Source.Unlock, t0 + 300);
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, t0 + 400);
+    add(text, t, model::Kind.Idle, model::Source.Hotkey, t0 + 700);
+    add(text, t, model::Kind.Pause, model::Source.Hotkey, t0 + 700);
+    add(text, t, model::Kind.Resume, model::Source.Hotkey, t0 + 1000);
+    add(text, t, model::Kind.Stop, model::Source.Cli, t0 + 1060);
+    testutil::check(model::append_log(path, text), "write adjacent duration log");
+    testutil::check(summary::generate_file(path, html_path, "", t0 + 1100, false),
+                    "generate adjacent duration HTML");
+    let html = read_all(html_path);
+    has_text(html, "<span class='dot work'></span>Work</td><td>hotkey, unlock</td><td class='num'>6m 40s</td>",
+              "adjacent work spans merge with distinct sources");
+    has_text(html, "<span class='dot pause'></span>Pause</td><td>hotkey</td><td class='num'>10m 00s</td>",
+              "adjacent pause spans merge");
+    let _ = delete_file(path);
+    let _ = delete_file(html_path);
+}
+
 fn main() {
     check_escape();
     check_version_link();
     check_brief_state_collapse();
     check_idle_rows_merged();
+    check_adjacent_duration_merges();
     check_tomatoes();
     check_summary_path();
     check_work_window();

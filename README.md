@@ -238,9 +238,11 @@ The generated HTML has:
   bars and purple distraction markers) and a table of each work/interruption/pause span, idle
   span, tomato row (`Tomato`, `Tomato (interrupted)`, `Tomato (abandoned)`),
   and distraction row (duration `instant`) sorted into the timeline between the
-  spans they distract from. Consecutive idle spans are collapsed into one
-  row with their combined duration, and the source column lists each distinct
-  source comma-separated (for example `hotkey, cli, signal`).
+  spans they distract from. Consecutive contiguous spans of the same duration
+  type are collapsed into one row with their combined duration, and the source
+  column lists each distinct source comma-separated (for example
+  `hotkey, cli, signal`). Distraction rows are instants and tomato rows stay
+  separate per tomato.
 
 ## Headless testing
 

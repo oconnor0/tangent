@@ -1144,10 +1144,12 @@ fn build_detail_rows(day: DaySummary, segments: Segment[>..]&,
     var rows: DetailRow[>..] = [];
     for seg in segments {
         if seg.day_start != day.day_start { continue; }
-        if seg.kind == SpanKind.Idle && rows.len > 0 {
+        if rows.len > 0 {
             let last = rows.len - 1;
-            if rows[last].kind == SpanKind.Idle && !rows[last].tomato && !rows[last].distraction {
-                var merged = rows[last];
+            let prev = rows[last];
+            if !prev.tomato && !prev.distraction && prev.kind == seg.kind &&
+               seg.start <= prev.end {
+                var merged = prev;
                 if seg.end > merged.end { merged.end = seg.end; }
                 merged = add_row_source(merged, seg.source);
                 rows[last] = merged;
