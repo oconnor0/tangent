@@ -60,6 +60,7 @@ var tray_state_value: i32 = TRAY_IDLE;
 extern fn it_platform_init(headless: bool, data_path: const u8[:]) -> i32 = "it_platform_init";
 extern fn it_platform_shutdown() = "it_platform_shutdown";
 extern fn it_platform_poll() -> i32 = "it_platform_poll";
+extern fn it_platform_wait(timeout_ms: i64) -> i32 = "it_platform_wait";
 extern fn it_platform_show_status(text: const u8[:]) -> i32 = "it_platform_show_status";
 extern fn it_platform_set_tooltip(text: const u8[:]) -> i32 = "it_platform_set_tooltip";
 extern fn it_platform_local_date(ts: i64, out: u8[>..]&) -> bool = "it_platform_local_date";

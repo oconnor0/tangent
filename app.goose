@@ -12,6 +12,23 @@ fn current_ts() -> i64 {
     return time_ns() / 1000000000;
 }
 
+let MAX_WAIT_MS: i64 = 3600000;
+
+// How long the main loop may block before it must service a timer.
+fn wait_timeout_ms(t: model::Tracker, flash_until: i64, now: i64) -> i64 {
+    var timeout = MAX_WAIT_MS;
+    if t.tomato_active && t.tomato_deadline > 0 {
+        let remaining = t.tomato_deadline - now;
+        if remaining < timeout { timeout = remaining; }
+    }
+    if flash_until > 0 {
+        let remaining = flash_until - now;
+        if remaining < timeout { timeout = remaining; }
+    }
+    if timeout < 1 { timeout = 1; }
+    return timeout;
+}
+
 fn update_tooltip(t: model::Tracker) {
     var text: u8[>..] = [];
     text.append("Tangent - ");

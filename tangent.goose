@@ -78,7 +78,11 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
     loop {
         if opts.has_ticks && iterations >= opts.ticks { break; }
         iterations += 1;
-        let ev = platform::it_platform_poll();
+        let ev = if !headless && !opts.has_ticks {
+            platform::it_platform_wait(app::wait_timeout_ms(t, flash_until, app::current_ts()))
+        } else {
+            platform::it_platform_poll()
+        };
         let ts = app::current_ts();
         var tomato_just_completed = false;
         if t.tomato_active && t.tomato_deadline > 0 && ts >= t.tomato_deadline {
@@ -163,7 +167,7 @@ fn run_daemon(opts: cli::Options, data_path: const u8[:]) -> i32 {
         }
         if headless {
             sleep_ms(2);
-        } else {
+        } else if opts.has_ticks {
             sleep_ms(50);
         }
     }

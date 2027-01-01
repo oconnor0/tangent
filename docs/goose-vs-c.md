@@ -17,8 +17,10 @@ The maximum Goose can take with today's FFI is:
   the OS event/message pumps, and the last-mile drawing calls.
 - Callbacks cannot literally move into Goose. Goose has no function pointers,
   and C called from Goose cannot call an `export fn` back. The supported shape
-  is the one Tangent already uses: C callbacks translate into queued integer
-  events, and Goose polls them and decides what to do.
+  is the one Tangent uses: C callbacks translate into queued integer events,
+  and Goose waits for them (the non-headless daemon calls the blocking
+  `it_platform_wait(timeout_ms)`; headless and bounded `--ticks` runs call
+  `it_platform_poll()`) and decides what to do in its main loop.
 
 A C host that embeds Goose through `export fn` (docs §3.7) is the only way to
 have C call into Goose, but it inverts the program: C owns `main` and the event
@@ -182,9 +184,11 @@ C"; `docs/command_line.md` §8 and `goose build --help`.
 
 This is exactly Tangent's architecture today: X11 event handling, Win32
 `WndProc`, `WH_KEYBOARD_LL`, and the signal handlers are C callbacks that push
-codes into `g_events`; `it_platform_poll()` hands one code at a time to Goose;
-`tangent.goose`'s loop decides what to emit. That is the documented adapter
-pattern, not an accident.
+codes into `g_events`; `it_platform_wait(timeout_ms)` (blocking on the X11
+connection fd or the Win32 message queue, with the timeout derived from the
+next Goose timer) or `it_platform_poll()` (non-blocking, used by headless and
+`--ticks` runs) hands one code at a time to Goose; `tangent.goose`'s loop
+decides what to emit. That is the documented adapter pattern, not an accident.
 
 ### 3.6 `ffi` module and opaque data
 
@@ -249,10 +253,11 @@ C policy and rendering still in `native.c`:
    as the sidecar. Do not invert to a C host unless a future requirement
    genuinely needs C to call Goose.
 2. Define an explicit event ABI, not just event codes: keep
-   `it_platform_poll() -> i32`, and add payload getters (or a fixed event
-   struct returned by value) for mouse button, root x/y, key symbol, window
-   geometry, and menu selection. Add command calls for opening/closing a menu
-   and drawing primitives if the menu moves to Goose.
+   `it_platform_poll() -> i32` as the non-blocking form and
+   `it_platform_wait(timeout_ms) -> i32` as the blocking form, and add payload
+   getters (or a fixed event struct returned by value) for mouse button, root
+   x/y, key symbol, window geometry, and menu selection. Add command calls for
+   opening/closing a menu and drawing primitives if the menu moves to Goose.
 3. Move menu policy to Goose: item list, labels, mnemonics, header state and
    elapsed-duration text, hover/hit-testing, and command-to-event mapping.
    X11 currently blocks in `x11_run_menu`'s `XNextEvent` loop; Windows blocks

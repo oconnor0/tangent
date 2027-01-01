@@ -248,7 +248,18 @@ fn check_tomato_status() {
     cleanup(path);
 }
 
+fn check_wait_timeout() {
+    var t = model::new_tracker();
+    testutil::check_eq_i64(app::wait_timeout_ms(t, 0, 1000), 3600000, "default wait is capped");
+    t.tomato_active = true;
+    t.tomato_deadline = 1300;
+    testutil::check_eq_i64(app::wait_timeout_ms(t, 0, 1000), 300, "tomato deadline shortens wait");
+    testutil::check_eq_i64(app::wait_timeout_ms(t, 1100, 1000), 100, "flash deadline shortens wait");
+    testutil::check_eq_i64(app::wait_timeout_ms(t, 900, 1000), 1, "past deadlines wait at least 1 ms");
+}
+
 fn main() {
+    check_wait_timeout();
     check_idle_resume();
     check_full_sequence();
     check_generate_live_html();

@@ -39,6 +39,7 @@
 #else
 #include <unistd.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <X11/Xlib.h>
@@ -1004,6 +1005,43 @@ static int x11_poll_events(void) {
     return pop_event();
 }
 
+static int x11_wait_limit_ms(int wait_ms) {
+    int limit = wait_ms;
+    if (limit < 0 || limit > 3600000) limit = 3600000;
+    if ((g_caps & IT_CAP_LOCK) && g_logind_session[0]) {
+        time_t now = time(NULL);
+        long long ms = (long long)(g_last_lock_poll + 1 - now) * 1000;
+        if (ms < 1) ms = 1;
+        if (ms < (long long)limit) limit = (int)ms;
+    }
+    if (g_tray_window && g_tray_sel_atom && g_tray_manager != None && !g_tray_docked) {
+        time_t now = time(NULL);
+        long long ms = (long long)(g_last_tray_request + 1 - now) * 1000;
+        if (ms < 1) ms = 1;
+        if (ms < (long long)limit) limit = (int)ms;
+    }
+    return limit;
+}
+
+/* Block until an X11 event arrives or the next timer is due. */
+static int x11_wait_events(int64_t timeout_ms) {
+    if (!g_dpy) return pop_event();
+    int ev = x11_poll_events();
+    if (ev != IT_EV_NONE) return ev;
+    if (timeout_ms < 0 || timeout_ms > 3600000) timeout_ms = 3600000;
+    int wait_ms = x11_wait_limit_ms((int)timeout_ms);
+    if (wait_ms <= 0) return IT_EV_NONE;
+    struct pollfd pfd;
+    pfd.fd = ConnectionNumber(g_dpy);
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    int r = poll(&pfd, 1, wait_ms);
+    if (r > 0) {
+        return x11_poll_events();
+    }
+    return IT_EV_NONE;
+}
+
 /* --- Linux install / uninstall ------------------------------------------ */
 
 static bool linux_self_path(char *buf, size_t cap) {
@@ -1752,6 +1790,18 @@ static int win_poll_events(void) {
     return pop_event();
 }
 
+/* Block until a message arrives or the next timer is due. */
+static int win_wait_events(int64_t timeout_ms) {
+    int ev = win_poll_events();
+    if (ev != IT_EV_NONE) return ev;
+    if (!g_hwnd) return pop_event();
+    if (timeout_ms < 0) timeout_ms = 0;
+    if (timeout_ms > 3600000) timeout_ms = 3600000;
+    MsgWaitForMultipleObjectsEx(0, NULL, (DWORD)timeout_ms, QS_ALLINPUT,
+                                 MWMO_INPUTAVAILABLE);
+    return win_poll_events();
+}
+
 int32_t it_platform_show_status(it_bytes text) {
     char buf[4096];
     copy_text(text, buf, sizeof(buf));
@@ -1877,6 +1927,15 @@ int32_t it_platform_poll(void) {
     return win_poll_events();
 #else
     return x11_poll_events();
+#endif
+}
+
+int32_t it_platform_wait(int64_t timeout_ms) {
+    if (g_headless) return pop_event();
+#ifdef _WIN32
+    return win_wait_events(timeout_ms);
+#else
+    return x11_wait_events(timeout_ms);
 #endif
 }
 

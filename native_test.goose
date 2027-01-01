@@ -80,6 +80,12 @@ fn check_headless_lifecycle() {
     testutil::check(platform::it_platform_poll() == platform::EV_QUIT, "poll quit");
     testutil::check(platform::it_platform_poll() == platform::EV_NONE, "queue drains");
 
+    platform::it_platform_inject_event(platform::EV_PAUSE);
+    testutil::check(platform::it_platform_wait(1000) == platform::EV_PAUSE,
+                    "headless wait returns queued event");
+    testutil::check(platform::it_platform_wait(1000) == platform::EV_NONE,
+                    "headless wait does not block on an empty queue");
+
     testutil::check(platform::it_platform_show_status("headless status") == 0,
                     "headless show_status does not spawn a dialog");
     testutil::check(platform::it_platform_set_tooltip("tooltip") == 0,
